@@ -4,7 +4,7 @@
 > - **适用版本**：`branchlearn 0.1.0`（Phase 1，核对基线对应 PR #3 提交 `8c12cca7585f91fb4b806f14fa50942ebf8c051c`、安装脚本及 CLI `--help` 实测输出），核对时间：`2026-12-02T16:43-05:00`。
 > - **当前状态与约束**：
 >   - 仓库尚未发布正式 GitHub Release，在线一键安装脚本当前无法拉取预编译包，请先通过源码构建安装；暂未声称 Phase 1 已全部通过或完成跨平台实测。
->   - 实测状态：AGY 真实界面绑定、预览、改名、合流与 Obsidian 打开已通过，真实刷新保守耗时 `128.19ms`（`< 500ms`）；在保留完整持久化落盘下，Hook 尚未达到 `< 15ms` 目标（跨盘源/笔记布局独立 30 次均值 `15.47ms`，系统 `TEMP` 为 `16.25ms`）。
+>   - 实测状态：AGY 真实界面绑定、预览、改名、合流与 Obsidian 打开已通过，真实刷新保守耗时 `128.19ms`（`< 500ms`）；在保留完整持久化落盘下，Hook 尚未达到 `< 15ms` 目标（此前于 `bdae835` 采样：跨盘源/笔记布局独立 30 次均值 `15.47ms`，系统 `TEMP` 为 `16.25ms`，非 `8c12cca` 重测）。
 >   - Phase 2/3 的 `branchlearn fork`、`\qlink` 宏与 Obsidian ACP 前端不在本轮文档与 Phase 1 使用范围内。
 
 ---
@@ -381,7 +381,7 @@ branchlearn doctor
 | 现象 / 字段 | 原因判断 | 处理建议 |
 | :--- | :--- | :--- |
 | 升级后侧栏显示 `UI view does not exist` | 旧页签仍停留在升级前的版本路径，或旧 Sidecar 进程未重启 | 1. 关闭旧的“对话树”页签，再从唯一插件菜单重新打开；<br>2. 若仍提示错误，在 **Customizations** → 插件 **More actions** 中先 **Disable** 再 **Enable** 重启 Sidecar，并核对页面 `UI <8位哈希>` 与 `doctor` 的 `installedUiVersion` 一致 |
-| `versionedAssets: false` | `sidecars/tree/sidecar.json` 中的 `uiViewPath` 与当前插件资源哈希 `installedUiVersion` 不匹配 | 重新执行 `branchlearn install`，然后按 1.4 节关闭旧页签并重启 Sidecar |
+| `versionedAssets: false` | `branchlearn doctor` 输出的 `uiViewPath`（对应 `sidecars/tree/sidecar.json` 中的 `ui_config.views[0].path`）与当前插件资源哈希 `installedUiVersion` 不匹配 | 重新执行 `branchlearn install`，然后按 1.4 节关闭旧页签并重启 Sidecar |
 | `ok: false` 且 `treePlugins` 数量 `> 1` 或为空 | `~/.gemini/config/plugins/` 下存在重复对话树插件或未安装 | 移除冲突的旧版对话树插件目录，重新执行 `branchlearn install` |
 | `pluginComplete: false` | 插件目录缺少必要文件 | 重新执行 `branchlearn install` 覆盖修复 |
 | `hookConfigured: false` | `~/.gemini/config/hooks.json` 缺少 `branchlearn.Stop` 项或 `enabled` 为 `false` | 检查 `hooks.json` 格式是否合法 JSON，再执行 `branchlearn install` |
