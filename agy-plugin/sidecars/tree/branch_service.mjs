@@ -193,8 +193,21 @@ export class BranchTreeService {
         path.join(ctx.sessionDir, ".branchlearn", "transaction.json"),
       ) &&
       s.snapshot
-    )
+    ) {
+      // Turning collection off also suppresses diagnostic metadata in the
+      // cached snapshot served while another writer is publishing.
+      if (
+        !this.paintDiagnostics.active(data.conversationId) &&
+        s.snapshot.diagnostics
+      ) {
+        const { diagnostics, ...snapshot } = s.snapshot;
+        return {
+          ...snapshot,
+          nodes: snapshot.nodes.map(({ diagnosticVersion, ...node }) => node),
+        };
+      }
       return s.snapshot;
+    }
     const [raw, files] = await Promise.all([
       fs.readFile(statePath, "utf8"),
       this.files(ctx.sessionDir),
@@ -347,9 +360,10 @@ export class BranchTreeService {
         const baseline = await this.tree(data);
         if (
           !baseline.bound ||
-          !baseline.nodes?.some((n) => n.id === data.nodeId)
+          !baseline.nodes?.some((n) => n.id === data.nodeId) ||
+          baseline.diagnostics?.runId !== result.runId
         )
-          throw new Error("Diagnostic target node not found");
+          throw new Error("Diagnostic target is not ready");
         return this.paintDiagnostics.control({ ...data, action: "read" });
       } catch (error) {
         this.paintDiagnostics.control({ ...data, action: "stop" });

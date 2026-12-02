@@ -453,7 +453,7 @@ fn record_diagnostic_commit(j: &Journal) {
         return;
     }
     // Capture completion after every durable publication/cleanup step. Hashing
-    // and optional reporting happen afterwards and never enter the commit path.
+    // and optional reporting happen after durable completion.
     let Ok(completed) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else {
         return;
     };
