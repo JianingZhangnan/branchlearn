@@ -10,8 +10,8 @@ if (!process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN?.trim()) {
 }
 const root = dirname(fileURLToPath(import.meta.url));
 const app = new SidecarApp();
-const service = new BranchTreeService();
 const bundle = loadUIBundle(root);
+const service = new BranchTreeService({ uiVersion: bundle.version });
 const prefix = `/ui/${bundle.version}/`;
 const headers = {
   ...noCacheHeaders,
@@ -21,6 +21,7 @@ const browserFiles = {
   "app.js": "application/javascript",
   "graph.js": "application/javascript",
   "layout.js": "application/javascript",
+  "diagnostics.js": "application/javascript",
   "styles.css": "text/css",
   "graph.css": "text/css",
 };
@@ -44,7 +45,15 @@ for (const [file, contentType] of Object.entries(browserFiles)) {
   app.api(`${prefix}${file}`, resource, "GET");
 }
 // Note data never appears on unauthenticated GET routes. SidecarApp validates POST tokens.
-for (const operation of ["tree", "node", "rename", "bind", "unbind", "open"]) {
+for (const operation of [
+  "tree",
+  "node",
+  "rename",
+  "bind",
+  "unbind",
+  "open",
+  "diagnostics",
+]) {
   app.api(
     `/api/branch/${operation}`,
     async (data) => {

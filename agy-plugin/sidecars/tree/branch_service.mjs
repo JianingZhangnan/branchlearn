@@ -4,6 +4,7 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { PaintDiagnostics, digest } from "./paint_diagnostics.mjs";
 
 const execute = promisify(execFile);
 const ID = /^[1-9]\d*(?:\.[1-9]\d*)*$/;
@@ -45,7 +46,8 @@ function runtimeEnv() {
   return env;
 }
 export class BranchTreeService {
-  constructor({ binary, run } = {}) {
+  constructor({ binary, run, uiVersion = "" } = {}) {
+    this.paintDiagnostics = new PaintDiagnostics(uiVersion);
     const local = path.join(
       HOME,
       "bin",
@@ -61,12 +63,25 @@ export class BranchTreeService {
         try {
           const { stdout } = await execute(this.binary, args, {
             cwd,
-            env: runtimeEnv(),
+            env: {
+              ...runtimeEnv(),
+              BRANCHLEARN_DIAGNOSTICS: this.paintDiagnostics.enabled
+                ? "1"
+                : "0",
+            },
             windowsHide: true,
             timeout: 15000,
             maxBuffer: 4 * 1024 * 1024,
           });
-          return JSON.parse(stdout);
+          const result = JSON.parse(stdout);
+          if (result.diagnosticCommit) {
+            try {
+              this.paintDiagnostics.recordCommit(result.diagnosticCommit);
+            } catch {
+              this.paintDiagnostics.noteError("native-commit-rejected");
+            }
+          }
+          return result;
         } catch (error) {
           // Return CLI diagnostics, never process environment or authentication tokens.
           throw new Error(
@@ -98,7 +113,8 @@ export class BranchTreeService {
       )
         continue;
       const stem = entry.name.slice(0, -3);
-      const text = await fs.readFile(path.join(dir, entry.name), "utf8");
+      const bytes = await fs.readFile(path.join(dir, entry.name));
+      const text = bytes.toString("utf8");
       const header = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1];
       const id =
         header?.match(
@@ -110,6 +126,9 @@ export class BranchTreeService {
         filename: entry.name,
         stem,
         filePath: path.join(dir, entry.name),
+        ...(this.paintDiagnostics.enabled
+          ? { diagnosticVersion: digest(bytes) }
+          : {}),
       });
     }
     return result;
@@ -239,6 +258,16 @@ export class BranchTreeService {
       nodes,
       edges,
       warning: s.lastError || "",
+      ...(this.paintDiagnostics.active(data.conversationId)
+        ? {
+            diagnostics: this.paintDiagnostics.observeTree(
+              data.conversationId,
+              digest(raw),
+              nodes,
+              s.revision,
+            ),
+          }
+        : {}),
     };
     return s.snapshot;
   }
@@ -275,7 +304,7 @@ export class BranchTreeService {
       vault: path.basename(root),
       file: relative,
     });
-    return {
+    const result = {
       nodeId: data.nodeId,
       ...file,
       title: file.stem.startsWith(data.nodeId + " ")
@@ -295,6 +324,39 @@ export class BranchTreeService {
       userStep: n.user_step,
       assistantStep: n.assistant_step,
     };
+    if (this.paintDiagnostics.active(data.conversationId)) {
+      const diagnosticNode = this.paintDiagnostics.observeNode(
+        data.conversationId,
+        data.diagnosticObservationId,
+        data.nodeId,
+        result.title,
+        digest(text),
+        digest(raw),
+      );
+      if (diagnosticNode) result.diagnosticNode = diagnosticNode;
+    }
+    return result;
+  }
+  async diagnostics(data) {
+    validate(data);
+    const result = this.paintDiagnostics.control(data);
+    if (data.action === "start") {
+      try {
+        // Pin the pre-mutation version before acknowledging activation. An
+        // unchanged/no-op write can never qualify as an observed UI refresh.
+        const baseline = await this.tree(data);
+        if (
+          !baseline.bound ||
+          !baseline.nodes?.some((n) => n.id === data.nodeId)
+        )
+          throw new Error("Diagnostic target node not found");
+        return this.paintDiagnostics.control({ ...data, action: "read" });
+      } catch (error) {
+        this.paintDiagnostics.control({ ...data, action: "stop" });
+        throw error;
+      }
+    }
+    return result;
   }
   expandVault(p) {
     let s = p.replace(/^~(?=[/\\]|$)/, os.homedir());

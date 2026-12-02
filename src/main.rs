@@ -129,7 +129,7 @@ fn run(cli: Cli) -> Result<()> {
     }
     let cwd = std::env::current_dir()?;
     let (mut c, config_path) = config::load_config(&cwd)?;
-    let output = match cli.command {
+    let mut output = match cli.command {
         Command::Hook => unreachable!(),
         Command::Import {
             transcript_path,
@@ -255,6 +255,9 @@ fn run(cli: Cli) -> Result<()> {
             json!({"opened":true,"obsidianUri":uri})
         }
     };
+    if let Some(commit) = storage::take_diagnostic_commit() {
+        output["diagnosticCommit"] = serde_json::to_value(commit)?;
+    }
     println!("{}", serde_json::to_string(&output)?);
     Ok(())
 }
@@ -299,6 +302,11 @@ fn main() {
         }
         storage::trace_timing("hook_native_total", timing);
         storage::flush_timing();
+        if let Some(commit) = storage::take_diagnostic_commit() {
+            if let Ok(json) = serde_json::to_string(&commit) {
+                storage::log(&config::app_home(), &format!("diagnostic_commit {json}"));
+            }
+        }
         println!("{{}}");
         return;
     }

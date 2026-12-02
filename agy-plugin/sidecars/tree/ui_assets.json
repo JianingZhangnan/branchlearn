@@ -7,8 +7,10 @@
     "layout.js",
     "graph.js",
     "app.js",
+    "diagnostics.js",
     "main.mjs",
     "branch_service.mjs",
+    "paint_diagnostics.mjs",
     "ui_version.mjs",
     "package.json"
   ]

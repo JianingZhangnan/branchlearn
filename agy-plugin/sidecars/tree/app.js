@@ -22,6 +22,12 @@
     generation = 0,
     busy = false,
     lastBound = null;
+  let activeDiagnostic = null;
+  const paintDiagnostics = new window.BranchLearnPaintDiagnostics(
+    (data) => api("diagnostics", data),
+    () => activeDiagnostic,
+    uiVersion,
+  );
   const graph = new TreeGraph($("canvas"), select, openNode);
   const current = () =>
     window.sidecar?.conversationId ||
@@ -62,7 +68,10 @@
     graph.select(id);
     const ticket = ++generation;
     try {
-      const n = await api("node", { nodeId: id });
+      const n = await api("node", {
+        nodeId: id,
+        diagnosticObservationId: activeDiagnostic?.observationId,
+      });
       if (ticket !== generation) return;
       $("detail").hidden = false;
       $("node-id").textContent = n.nodeId;
@@ -70,6 +79,10 @@
       $("node-name").value = n.title === n.nodeId ? "" : n.title;
       $("question").textContent = n.question;
       $("answer").textContent = n.answerPreview;
+      $("detail").dataset.version = n.diagnosticNode?.version || "";
+      $("detail").dataset.stateVersion = n.diagnosticNode?.stateVersion || "";
+      $("detail").dataset.observationId = n.diagnosticNode?.observationId || "";
+      paintDiagnostics.capture("detail");
     } catch (e) {
       if (ticket === generation) error(e);
     }
@@ -149,6 +162,7 @@
         $("detail").hidden = true;
         $("error").hidden = true;
         lastBound = null;
+        activeDiagnostic = null;
       }
       if (!conversation) {
         $("status").textContent = "打开一个对话，开始记录学习分支。";
@@ -170,7 +184,14 @@
       $("topic").textContent = result.topicName || "学习树";
       $("status").textContent = result.warning || "已绑定 · 自动同步当前对话";
       $("count").textContent = `${result.nodes.length} 个节点`;
-      if (result.revision !== revision || lastBound !== true) {
+      const diagnosticChanged =
+        result.diagnostics?.observationId !== activeDiagnostic?.observationId;
+      activeDiagnostic = result.diagnostics || null;
+      if (
+        result.revision !== revision ||
+        lastBound !== true ||
+        diagnosticChanged
+      ) {
         revision = result.revision;
         const ordered = [...result.nodes].sort(
           (a, b) =>
@@ -179,6 +200,7 @@
         );
         latest = ordered.at(-1)?.id || "";
         graph.render(result.nodes, result.edges, latest);
+        $("canvas").dataset.treeVersion = activeDiagnostic?.treeVersion || "";
         $("no-nodes").hidden = result.nodes.length > 0;
         if (selected && result.nodes.some((n) => n.id === selected))
           select(selected);
@@ -186,6 +208,7 @@
           selected = "";
           $("detail").hidden = true;
         }
+        paintDiagnostics.capture("graph");
       }
       lastBound = true;
     } catch (e) {

@@ -167,6 +167,7 @@
           "aria-label": `${n.id} ${n.title}`,
         });
         g.dataset.id = n.id;
+        if (n.diagnosticVersion) g.dataset.version = n.diagnosticVersion;
         g.append(element("rect", { width: n.width, height: n.height }));
         g.append(element("text", { x: 13, y: 22, class: "node-id" }, n.id));
         g.append(

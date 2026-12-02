@@ -383,7 +383,9 @@ pub fn recover_transaction(dir: &Path) -> Result<()> {
     validate_journal(dir, &j)?;
     let staged = stage_writes(dir, &j.writes)?;
     flush_staged(&staged)?;
-    publish_staged(dir, staged, &j)
+    publish_staged(dir, staged, &j)?;
+    record_diagnostic_commit(&j);
+    Ok(())
 }
 pub fn commit(dir: &Path, writes: BTreeMap<String, String>, removes: Vec<String>) -> Result<()> {
     commit_with_renames(dir, writes, removes, vec![])
@@ -431,7 +433,58 @@ pub(crate) fn commit_prepared(
     File::open(journal_path.parent().unwrap())?.sync_all()?;
     let result = publish_staged(dir, staged, &j);
     trace_timing("publish", timing);
+    if result.is_ok() {
+        record_diagnostic_commit(&j);
+    }
     result
+}
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticCommit {
+    pub commit_id: String,
+    pub state_version: String,
+    pub node_versions: BTreeMap<String, String>,
+    pub completed_epoch_ms: f64,
+    pub process_id: u32,
+}
+thread_local! {static DIAGNOSTIC_COMMIT:std::cell::RefCell<Option<DiagnosticCommit>>=const {std::cell::RefCell::new(None)};}
+fn record_diagnostic_commit(j: &Journal) {
+    if std::env::var_os("BRANCHLEARN_DIAGNOSTICS").as_deref() != Some(std::ffi::OsStr::new("1")) {
+        return;
+    }
+    // Capture completion after every durable publication/cleanup step. Hashing
+    // and optional reporting happen afterwards and never enter the commit path.
+    let Ok(completed) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else {
+        return;
+    };
+    let Some(state) = j.writes.get(".branchlearn/state.json") else {
+        return;
+    };
+    let state_version = format!("{:x}", Sha256::digest(state.as_bytes()));
+    let mut hash = Sha256::new();
+    hash.update(state_version.as_bytes());
+    hash.update(completed.as_nanos().to_le_bytes());
+    hash.update(std::process::id().to_le_bytes());
+    let node_versions = j
+        .writes
+        .values()
+        .filter_map(|text| {
+            tree::frontmatter_id(text)
+                .map(|id| (id, format!("{:x}", Sha256::digest(text.as_bytes()))))
+        })
+        .collect();
+    DIAGNOSTIC_COMMIT.with(|slot| {
+        *slot.borrow_mut() = Some(DiagnosticCommit {
+            commit_id: format!("{:x}", hash.finalize()),
+            state_version,
+            node_versions,
+            completed_epoch_ms: completed.as_secs_f64() * 1000.0,
+            process_id: std::process::id(),
+        })
+    });
+}
+pub fn take_diagnostic_commit() -> Option<DiagnosticCommit> {
+    DIAGNOSTIC_COMMIT.with(|slot| slot.borrow_mut().take())
 }
 pub fn trace_timing(label: &str, start: Instant) {
     trace_duration(label, start.elapsed());
