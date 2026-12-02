@@ -75,6 +75,7 @@ pub fn handle(input: &HookInput, config: &Config) -> Result<()> {
     Ok(())
 }
 pub fn run_json(json: &str) -> Result<()> {
+    let timing = std::time::Instant::now();
     let input: HookInput = serde_json::from_str(json)?;
     let cwd = if input.cwd.is_empty() {
         std::env::current_dir()?
@@ -82,5 +83,6 @@ pub fn run_json(json: &str) -> Result<()> {
         PathBuf::from(&input.cwd)
     };
     let (c, _) = config::load_config(&cwd)?;
+    storage::trace_timing("hook_config", timing);
     handle(&input, &c)
 }

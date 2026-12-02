@@ -307,6 +307,7 @@ fn hook_requested() -> bool {
     false
 }
 fn main() {
+    let timing = std::time::Instant::now();
     if hook_requested() {
         std::panic::set_hook(Box::new(|_| {
             storage::log(&config::app_home(), "error: hook panic")
@@ -323,6 +324,8 @@ fn main() {
             Err(_) => {}
             _ => {}
         }
+        storage::trace_timing("hook_native_total", timing);
+        storage::flush_timing();
         println!("{{}}");
         return;
     }

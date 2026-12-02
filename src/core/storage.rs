@@ -172,14 +172,23 @@ pub fn commit(dir: &Path, writes: BTreeMap<String, String>, removes: Vec<String>
     result
 }
 pub fn trace_timing(label: &str, start: Instant) {
+    trace_duration(label, start.elapsed());
+}
+pub fn trace_duration(label: &str, duration: Duration) {
     if std::env::var_os("BRANCHLEARN_TRACE_TIMING").is_some() {
-        log(
-            &crate::config::app_home(),
-            &format!(
-                "timing {label}: {:.3} ms",
-                start.elapsed().as_secs_f64() * 1000.0
-            ),
-        );
+        TIMINGS.with(|v| {
+            v.borrow_mut()
+                .push((label.to_owned(), duration.as_secs_f64() * 1000.0))
+        });
+    }
+}
+thread_local! {static TIMINGS:std::cell::RefCell<Vec<(String,f64)>>=const {std::cell::RefCell::new(Vec::new())};}
+pub fn flush_timing() {
+    if std::env::var_os("BRANCHLEARN_TRACE_TIMING").is_some() {
+        let values = TIMINGS.with(|v| std::mem::take(&mut *v.borrow_mut()));
+        if let Ok(json) = serde_json::to_string(&values) {
+            log(&crate::config::app_home(), &format!("timing {json}"));
+        }
     }
 }
 pub fn load_state(dir: &Path) -> Result<State> {

@@ -6,7 +6,6 @@ use anyhow::{bail, Context};
 use regex::Regex;
 use serde_json::Value;
 use std::{
-    fs::File,
     io::{BufRead, BufReader},
     path::{Path, PathBuf},
     sync::OnceLock,
@@ -121,22 +120,50 @@ pub fn parse_transcript(path: &Path, conversation_id: &str, mode: &str) -> Resul
         bail!("invalid answer capture mode");
     }
     let path = preferred_transcript(path);
-    let f = File::open(&path).context("open transcript")?;
-    let mut reader = BufReader::new(f);
+    let opening = std::time::Instant::now();
+    #[cfg(windows)]
+    let f = {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_SEQUENTIAL_SCAN: u32 = 0x0800_0000;
+        // The log is scanned monotonically; let the Windows cache manager prefetch
+        // reads instead of treating each JSONL buffer as random access.
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(FILE_FLAG_SEQUENTIAL_SCAN)
+            .open(&path)
+    }
+    .context("open transcript")?;
+    #[cfg(not(windows))]
+    let f = std::fs::File::open(&path).context("open transcript")?;
+    crate::core::storage::trace_timing("transcript_open", opening);
+    let mut reader = BufReader::with_capacity(64 * 1024, f);
+    let profiling = std::env::var_os("BRANCHLEARN_TRACE_TIMING").is_some();
+    let mut read_time = std::time::Duration::ZERO;
+    let mut decode_time = std::time::Duration::ZERO;
     let mut line = String::new();
     let mut pending = None;
     let mut turns = vec![];
     let mut line_no = 0;
     loop {
         line.clear();
-        if reader.read_line(&mut line)? == 0 {
+        let reading = profiling.then(std::time::Instant::now);
+        let count = reader.read_line(&mut line)?;
+        if let Some(t) = reading {
+            read_time += t.elapsed();
+        }
+        if count == 0 {
             break;
         }
         line_no += 1;
         if line.trim().is_empty() {
             continue;
         }
-        let entry: Value = match serde_json::from_str(line.trim_start_matches('\u{feff}')) {
+        let decoding = profiling.then(std::time::Instant::now);
+        let parsed = serde_json::from_str(line.trim_start_matches('\u{feff}'));
+        if let Some(t) = decoding {
+            decode_time += t.elapsed();
+        }
+        let entry: Value = match parsed {
             Ok(v) => v,
             Err(_) if !line.ends_with('\n') => break,
             Err(_) => bail!("malformed transcript JSON at line {line_no}"),
@@ -228,6 +255,10 @@ pub fn parse_transcript(path: &Path, conversation_id: &str, mode: &str) -> Resul
             positions.insert(t.user_step, unique.len());
             unique.push(t);
         }
+    }
+    if profiling {
+        crate::core::storage::trace_duration("transcript_read", read_time);
+        crate::core::storage::trace_duration("transcript_decode", decode_time);
     }
     Ok(unique)
 }
