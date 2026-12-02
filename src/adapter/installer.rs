@@ -1,0 +1,211 @@
+use crate::{
+    config,
+    core::storage::{self, FileLock},
+    Result,
+};
+use anyhow::{bail, Context};
+use serde_json::{json, Value};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+};
+include!(concat!(env!("OUT_DIR"), "/plugin_files.rs"));
+
+fn read_payload(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
+    fn visit(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) -> Result<()> {
+        for e in fs::read_dir(dir)? {
+            let e = e?;
+            let kind = e.file_type()?;
+            if kind.is_symlink() {
+                bail!("plugin payload contains symlink");
+            }
+            if kind.is_dir() {
+                visit(root, &e.path(), out)?;
+            } else if kind.is_file() {
+                out.insert(
+                    e.path()
+                        .strip_prefix(root)?
+                        .to_string_lossy()
+                        .replace('\\', "/"),
+                    fs::read(e.path())?,
+                );
+            }
+        }
+        Ok(())
+    }
+    let mut out = BTreeMap::new();
+    if root.exists() {
+        visit(root, root, &mut out)?;
+    }
+    Ok(out)
+}
+fn apply_payload(
+    dir: &Path,
+    payload: &BTreeMap<String, Vec<u8>>,
+    previous: &BTreeMap<String, Vec<u8>>,
+) -> Result<()> {
+    let mut names: Vec<_> = payload.keys().collect();
+    // Existing AGY processes can hold their cwd open on Windows. Replace files
+    // atomically in that directory, and publish discovery manifests last.
+    names.sort_by_key(|name| name.ends_with("sidecar.json") || *name == "plugin.json");
+    for name in names {
+        if previous.get(name) != payload.get(name) {
+            storage::atomic_write(&dir.join(name), &payload[name])?;
+        }
+    }
+    for name in previous.keys().filter(|n| !payload.contains_key(*n)) {
+        let p = dir.join(name);
+        if p.exists() {
+            fs::remove_file(p)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn default_plugin_dir() -> PathBuf {
+    config::home_dir().join(".gemini/config/plugins/conversation-tree")
+}
+pub fn default_hooks_file() -> PathBuf {
+    config::home_dir().join(".gemini/config/hooks.json")
+}
+pub fn tree_plugins(parent: &Path) -> Result<Vec<PathBuf>> {
+    let mut found = vec![];
+    if !parent.is_dir() {
+        return Ok(found);
+    }
+    for e in fs::read_dir(parent)? {
+        let e = e?;
+        let name = e.file_name().to_string_lossy().to_lowercase();
+        if name.starts_with('.') {
+            continue;
+        }
+        let manifest = e.path().join("plugin.json");
+        if !manifest.is_file() {
+            continue;
+        }
+        let v: Value = serde_json::from_slice(&fs::read(manifest)?)?;
+        let label = format!(
+            "{} {} {}",
+            name,
+            v["name"].as_str().unwrap_or(""),
+            v["displayName"].as_str().unwrap_or("")
+        )
+        .to_lowercase();
+        if label.contains("conversation-tree")
+            || label.contains("branchlearn")
+            || label.contains("对话树")
+        {
+            found.push(e.path());
+        }
+    }
+    Ok(found)
+}
+pub fn install(plugin_dir: &Path, hooks_file: &Path, source: Option<&Path>) -> Result<Value> {
+    let parent = plugin_dir.parent().context("plugin directory parent")?;
+    fs::create_dir_all(parent)?;
+    let _lock = FileLock::acquire(&parent.join(".branchlearn-install.lock"))?;
+    for p in tree_plugins(parent)? {
+        if p != plugin_dir {
+            bail!("conflicting conversation-tree plugin; remove the duplicate before installing");
+        }
+    }
+    // Validate existing hook JSON before changing either installation component.
+    let mut hooks: Value = if hooks_file.exists() {
+        serde_json::from_slice(&fs::read(hooks_file)?)?
+    } else {
+        json!({})
+    };
+    if !hooks.is_object() {
+        bail!("hooks configuration must be an object");
+    }
+    hooks["branchlearn"] = json!({"enabled":true,"Stop":[{"type":"command","command":"branchlearn hook","timeout":10}]});
+    let payload = if let Some(source) = source {
+        read_payload(source)?
+    } else {
+        PLUGIN_FILES
+            .iter()
+            .map(|(n, b)| (n.to_string(), b.to_vec()))
+            .collect()
+    };
+    for required in [
+        "plugin.json",
+        "sidecars/tree/sidecar.json",
+        "sidecars/tree/main.mjs",
+        "sidecars/tree/branch_service.mjs",
+        "sidecars/tree/app.js",
+    ] {
+        if !payload.contains_key(required) {
+            bail!("plugin payload missing required file");
+        }
+    }
+    let manifest: Value = serde_json::from_slice(&payload["plugin.json"])?;
+    if manifest["name"] != "conversation-tree" {
+        bail!("plugin payload must replace conversation-tree");
+    }
+    let previous = read_payload(plugin_dir)?;
+    let result = (|| -> Result<()> {
+        apply_payload(plugin_dir, &payload, &previous)?;
+        storage::atomic_write(hooks_file, &serde_json::to_vec_pretty(&hooks)?)?;
+        Ok(())
+    })();
+    if let Err(error) = result {
+        // Compare against the actual partially applied tree when rolling back.
+        let partial = read_payload(plugin_dir)?;
+        apply_payload(plugin_dir, &previous, &partial)
+            .context("plugin installation rollback failed")?;
+        return Err(error);
+    }
+    Ok(json!({"installed":true,"pluginDir":plugin_dir,"hooksFile":hooks_file}))
+}
+pub fn doctor(cwd: &Path, plugin_dir: &Path, hooks_file: &Path) -> Result<Value> {
+    let (c, path) = config::load_config(cwd)?;
+    let plugins = tree_plugins(plugin_dir.parent().context("plugin parent")?)?;
+    let hooks: Value = if hooks_file.exists() {
+        serde_json::from_slice(&fs::read(hooks_file)?)?
+    } else {
+        Value::Null
+    };
+    let hook_ok = hooks["branchlearn"]["enabled"] != false
+        && hooks["branchlearn"]["Stop"].as_array().is_some_and(|a| {
+            a.iter().any(|h| {
+                h["command"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("branchlearn") && s.ends_with(" hook"))
+            })
+        });
+    let files_ok = PLUGIN_FILES
+        .iter()
+        .all(|(name, _)| plugin_dir.join(name).is_file());
+    let vault_writable = if c.vault_root.is_empty() {
+        None
+    } else {
+        let p = config::expand_path(&c.vault_root);
+        Some(
+            p.is_dir()
+                && tempfile::Builder::new()
+                    .prefix(".branchlearn-doctor-")
+                    .tempfile_in(p)
+                    .is_ok(),
+        )
+    };
+    let log = config::app_home().join("hook.log");
+    let recent_log = fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .rev()
+        .take(10)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect::<Vec<_>>()
+        .join("\n");
+    let ok = hook_ok
+        && plugins.len() == 1
+        && plugins[0] == plugin_dir
+        && files_ok
+        && vault_writable != Some(false);
+    Ok(
+        json!({"ok":ok,"binary":std::env::current_exe()?,"config":path,"configExists":path.exists(),"vaultWritable":vault_writable,"hookConfigured":hook_ok,"pluginComplete":files_ok,"treePlugins":plugins,"recentLog":recent_log}),
+    )
+}

@@ -1,0 +1,121 @@
+.canvas-shell {
+  height: 390px;
+  min-height: 260px;
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: radial-gradient(circle at 1px 1px, var(--line) 1px, transparent 0)
+    0 0/19px 19px;
+}
+.canvas-shell:fullscreen {
+  height: 100vh;
+  width: 100vw;
+  background-color: var(--paper);
+}
+#canvas {
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+#canvas:active {
+  cursor: grabbing;
+}
+.toolbar {
+  position: absolute;
+  z-index: 2;
+  right: 10px;
+  top: 10px;
+  display: flex;
+  gap: 3px;
+  background: var(--paper);
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.toolbar button {
+  border: 0;
+  background: transparent;
+  padding: 1px 7px;
+  font-size: 19px;
+}
+.legend {
+  position: absolute;
+  bottom: 9px;
+  left: 13px;
+  display: flex;
+  gap: 15px;
+  font-size: 9px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.edge {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  opacity: 0.6;
+}
+.edge.merge {
+  stroke: #b48152;
+  stroke-dasharray: 5 4;
+  opacity: 0.65;
+}
+.edge.highlight {
+  stroke-width: 3;
+  opacity: 1;
+}
+.edge-label {
+  font-size: 9px;
+  fill: #b48152;
+}
+.tree-node {
+  cursor: pointer;
+  outline: none;
+}
+.tree-node rect {
+  fill: var(--paper);
+  stroke: var(--line);
+  stroke-width: 1.2;
+  rx: 9;
+}
+.tree-node:hover rect,
+.tree-node:focus rect {
+  stroke: var(--accent);
+}
+.tree-node.selected rect {
+  stroke: var(--accent);
+  stroke-width: 2;
+  fill: color-mix(in srgb, var(--accent) 7%, var(--paper));
+}
+.tree-node.source rect {
+  stroke: #b48152;
+  stroke-width: 2;
+}
+.node-id {
+  font-size: 11px;
+  fill: var(--accent);
+  font-weight: 600;
+}
+.node-title {
+  font-size: 12px;
+  fill: var(--ink);
+}
+.node-meta {
+  font-size: 9px;
+  fill: var(--muted);
+}
+.node-flag {
+  font-size: 9px;
+  fill: #b48152;
+}
+#no-nodes {
+  position: absolute;
+  top: 44%;
+  left: 12%;
+  right: 12%;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+  pointer-events: none;
+}

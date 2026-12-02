@@ -1,0 +1,86 @@
+use crate::{
+    config::{self, Config},
+    core::{engine, storage},
+    Result,
+};
+use serde::Deserialize;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct HookInput {
+    pub conversation_id: String,
+    pub workspace_paths: Vec<String>,
+    pub transcript_path: String,
+    pub artifact_directory_path: String,
+    pub model_name: String,
+    pub hook_event_name: String,
+    pub cwd: String,
+    pub termination_reason: String,
+    pub error: String,
+    pub fully_idle: bool,
+    pub continuation_active: bool,
+}
+pub fn handle(input: &HookInput, config: &Config) -> Result<()> {
+    if !config
+        .allowed_termination_reasons
+        .contains(&input.termination_reason)
+        || input.conversation_id.is_empty()
+    {
+        return Ok(());
+    }
+    if !input.hook_event_name.is_empty() && input.hook_event_name != "Stop" {
+        return Ok(());
+    }
+    let Some(dir) = config.route(
+        &input.conversation_id,
+        Path::new(&input.cwd),
+        &input.workspace_paths,
+    ) else {
+        return Ok(());
+    };
+    let path = PathBuf::from(&input.transcript_path);
+    if input.transcript_path.is_empty() || !super::transcript::preferred_transcript(&path).is_file()
+    {
+        return Ok(());
+    }
+    if super::transcript::preferred_transcript(&path) == path
+        && path
+            .file_name()
+            .is_some_and(|n| n != "transcript_full.jsonl")
+    {
+        storage::log(
+            &dir.join(".branchlearn"),
+            "warning: full transcript unavailable; compact fallback",
+        );
+    }
+    let timing = std::time::Instant::now();
+    let mut turns = super::transcript::parse_transcript(
+        &path,
+        &input.conversation_id,
+        &config.answer_capture_mode,
+    )?;
+    storage::trace_timing("parse", timing);
+    for t in &mut turns {
+        if t.model.is_empty() {
+            t.model = input.model_name.clone();
+        }
+    }
+    engine::sync_turns(
+        &dir,
+        &turns,
+        config,
+        Some(&super::transcript::preferred_transcript(&path)),
+    )?;
+    Ok(())
+}
+pub fn run_json(json: &str) -> Result<()> {
+    let input: HookInput = serde_json::from_str(json)?;
+    let cwd = if input.cwd.is_empty() {
+        std::env::current_dir()?
+    } else {
+        PathBuf::from(&input.cwd)
+    };
+    let (c, _) = config::load_config(&cwd)?;
+    handle(&input, &c)
+}

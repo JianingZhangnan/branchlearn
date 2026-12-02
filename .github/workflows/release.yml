@@ -1,0 +1,67 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - os: macos-latest
+            target: aarch64-apple-darwin
+          - os: macos-latest
+            target: x86_64-apple-darwin
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Package Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path package | Out-Null
+          Copy-Item target/${{ matrix.target }}/release/branchlearn.exe package/
+          Copy-Item agy-plugin package/agy-plugin -Recurse
+          Copy-Item LICENSE package/
+          Compress-Archive -Path package/* -DestinationPath branchlearn-${{ matrix.target }}.zip
+      - name: Package Unix
+        if: runner.os != 'Windows'
+        run: |
+          mkdir package
+          cp target/${{ matrix.target }}/release/branchlearn package/
+          cp -R agy-plugin LICENSE package/
+          tar -czf branchlearn-${{ matrix.target }}.tar.gz -C package .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: branchlearn-${{ matrix.target }}
+          path: branchlearn-${{ matrix.target }}.*
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: branchlearn-*
+          merge-multiple: true
+          path: release
+      - name: Publish archives and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd release
+          sha256sum branchlearn-* > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" branchlearn-* SHA256SUMS --repo "$GITHUB_REPOSITORY" --generate-notes
