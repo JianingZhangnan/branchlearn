@@ -11,6 +11,8 @@
     clip = document.documentElement.getBoundingClientRect(),
   ) {
     if (!el?.isConnected || el.closest("[hidden]")) return false;
+    if (document.fullscreenElement && !document.fullscreenElement.contains(el))
+      return false;
     const r = el.getBoundingClientRect(),
       style = getComputedStyle(el);
     return (
