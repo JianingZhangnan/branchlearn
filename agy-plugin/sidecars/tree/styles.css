@@ -1,21 +1,28 @@
 :root {
   color-scheme: light dark;
-  --paper: var(--background, #f6f7f5);
-  --ink: var(--foreground, #253a34);
-  --muted: #7b8983;
-  --accent: #42816e;
-  --line: color-mix(in srgb, var(--ink) 13%, transparent);
-  --card: color-mix(in srgb, var(--paper) 92%, var(--ink) 8%);
+  --bl-paper: var(--background, #f6f7f5);
+  --bl-ink: var(--foreground, #253a34);
+  /* The SDK writes host --muted/--accent tokens as inline styles. Keep our
+     text palette private so those background tokens cannot replace it. */
+  --bl-muted: color-mix(in srgb, var(--bl-ink) 78%, var(--bl-paper));
+  --bl-accent: color-mix(in srgb, #4f9d81 70%, var(--bl-ink));
+  --bl-merge: color-mix(in srgb, #b48152 70%, var(--bl-ink));
+  --bl-line: color-mix(in srgb, var(--bl-ink) 45%, transparent);
+  --bl-grid: color-mix(in srgb, var(--bl-ink) 13%, transparent);
+  --bl-card: color-mix(in srgb, var(--bl-paper) 92%, var(--bl-ink) 8%);
   font: 13px/1.55 var(--font-family, system-ui, sans-serif);
-  color: var(--ink);
-  background: var(--paper);
+  color: var(--bl-ink);
+  background: var(--bl-paper);
 }
 * {
   box-sizing: border-box;
 }
 body {
   margin: 0;
+}
+#branchlearn-app {
   padding: 22px 18px 30px;
+  min-width: 0;
 }
 header {
   display: flex;
@@ -35,27 +42,27 @@ h2 {
 }
 h3 {
   font-size: 12px;
-  color: var(--muted);
+  color: var(--bl-muted);
   font-weight: 500;
   margin: 23px 0 8px;
 }
 .eyebrow {
   font-size: 9px;
   letter-spacing: 0.2em;
-  color: var(--accent);
+  color: var(--bl-accent);
 }
 .pill {
   display: inline-block;
-  border: 1px solid var(--line);
+  border: 1px solid var(--bl-line);
   border-radius: 20px;
   padding: 3px 9px;
-  font-size: 10px;
-  color: var(--muted);
+  font-size: 11px;
+  color: var(--bl-muted);
   white-space: nowrap;
 }
 #status {
-  font-size: 11px;
-  color: var(--muted);
+  font-size: 12px;
+  color: var(--bl-muted);
   margin: 12px 0 18px;
   overflow-wrap: anywhere;
 }
@@ -64,21 +71,21 @@ input {
   font: inherit;
 }
 button {
-  color: var(--ink);
-  background: var(--card);
-  border: 1px solid var(--line);
+  color: var(--bl-ink);
+  background: var(--bl-card);
+  border: 1px solid var(--bl-line);
   padding: 7px 10px;
   border-radius: 7px;
   cursor: pointer;
   transition: background 0.15s;
 }
 button:hover {
-  background: color-mix(in srgb, var(--accent) 15%, var(--paper));
+  background: color-mix(in srgb, var(--bl-accent) 15%, var(--bl-paper));
 }
 button:focus-visible,
 input:focus-visible,
 svg:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--bl-accent);
   outline-offset: 3px;
 }
 button:disabled {
@@ -88,24 +95,24 @@ button:disabled {
 input {
   min-width: 0;
   max-width: 100%;
-  background: var(--paper);
-  color: var(--ink);
+  background: var(--bl-paper);
+  color: var(--bl-ink);
   padding: 9px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--bl-line);
   border-radius: 7px;
 }
 label {
   font-size: 11px;
-  color: var(--muted);
+  color: var(--bl-muted);
 }
 .primary {
   color: white;
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--bl-accent);
+  border-color: var(--bl-accent);
 }
 .quiet {
   background: transparent;
-  color: var(--muted);
+  color: var(--bl-muted);
   border-color: transparent;
   font-size: 11px;
 }
@@ -113,12 +120,12 @@ label {
   padding: 28px 0 18px;
 }
 .empty-icon {
-  color: var(--accent);
+  color: var(--bl-accent);
   font-size: 50px;
   font-weight: 200;
 }
 #empty p {
-  color: var(--muted);
+  color: var(--bl-muted);
   max-width: 30em;
 }
 #bind-form {
@@ -175,7 +182,7 @@ pre {
 #error {
   position: sticky;
   bottom: 10px;
-  background: var(--paper);
+  background: var(--bl-paper);
   border: 1px solid #bd8b65;
   border-radius: 7px;
   padding: 10px;

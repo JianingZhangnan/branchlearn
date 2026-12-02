@@ -2,16 +2,20 @@
   height: 390px;
   min-height: 260px;
   position: relative;
-  border: 1px solid var(--line);
+  border: 1px solid var(--bl-line);
   border-radius: 12px;
   overflow: hidden;
-  background: radial-gradient(circle at 1px 1px, var(--line) 1px, transparent 0)
+  background: radial-gradient(
+      circle at 1px 1px,
+      var(--bl-grid) 1px,
+      transparent 0
+    )
     0 0/19px 19px;
 }
 .canvas-shell:fullscreen {
   height: 100vh;
   width: 100vw;
-  background-color: var(--paper);
+  background-color: var(--bl-paper);
 }
 #canvas {
   width: 100%;
@@ -29,9 +33,9 @@
   top: 10px;
   display: flex;
   gap: 3px;
-  background: var(--paper);
+  background: var(--bl-paper);
   padding: 3px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--bl-line);
   border-radius: 9px;
 }
 .toolbar button {
@@ -46,18 +50,18 @@
   left: 13px;
   display: flex;
   gap: 15px;
-  font-size: 9px;
-  color: var(--muted);
+  font-size: 11px;
+  color: var(--bl-muted);
   pointer-events: none;
 }
 .edge {
   fill: none;
-  stroke: var(--accent);
+  stroke: var(--bl-accent);
   stroke-width: 1.6;
   opacity: 0.6;
 }
 .edge.merge {
-  stroke: #b48152;
+  stroke: var(--bl-merge);
   stroke-dasharray: 5 4;
   opacity: 0.65;
 }
@@ -67,47 +71,47 @@
 }
 .edge-label {
   font-size: 9px;
-  fill: #b48152;
+  fill: var(--bl-merge);
 }
 .tree-node {
   cursor: pointer;
   outline: none;
 }
 .tree-node rect {
-  fill: var(--paper);
-  stroke: var(--line);
+  fill: var(--bl-paper);
+  stroke: var(--bl-line);
   stroke-width: 1.2;
   rx: 9;
 }
 .tree-node:hover rect,
 .tree-node:focus rect {
-  stroke: var(--accent);
+  stroke: var(--bl-accent);
 }
 .tree-node.selected rect {
-  stroke: var(--accent);
+  stroke: var(--bl-accent);
   stroke-width: 2;
-  fill: color-mix(in srgb, var(--accent) 7%, var(--paper));
+  fill: color-mix(in srgb, var(--bl-accent) 7%, var(--bl-paper));
 }
 .tree-node.source rect {
-  stroke: #b48152;
+  stroke: var(--bl-merge);
   stroke-width: 2;
 }
 .node-id {
   font-size: 11px;
-  fill: var(--accent);
+  fill: var(--bl-accent);
   font-weight: 600;
 }
 .node-title {
   font-size: 12px;
-  fill: var(--ink);
+  fill: var(--bl-ink);
 }
 .node-meta {
-  font-size: 9px;
-  fill: var(--muted);
+  font-size: 11px;
+  fill: var(--bl-muted);
 }
 .node-flag {
-  font-size: 9px;
-  fill: #b48152;
+  font-size: 10px;
+  fill: var(--bl-merge);
 }
 #no-nodes {
   position: absolute;
@@ -116,6 +120,6 @@
   right: 12%;
   text-align: center;
   font-size: 12px;
-  color: var(--muted);
+  color: var(--bl-muted);
   pointer-events: none;
 }

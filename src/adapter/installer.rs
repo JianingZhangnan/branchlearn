@@ -92,9 +92,11 @@ pub fn tree_plugins(parent: &Path) -> Result<Vec<PathBuf>> {
             v["displayName"].as_str().unwrap_or("")
         )
         .to_lowercase();
-        if label.contains("conversation-tree")
-            || label.contains("branchlearn")
-            || label.contains("对话树")
+        let compact: String = label.chars().filter(|c| c.is_alphanumeric()).collect();
+        if compact.contains("conversationtree")
+            || compact.contains("quotetree")
+            || compact.contains("branchlearn")
+            || compact.contains("对话树")
         {
             found.push(e.path());
         }
@@ -119,7 +121,24 @@ pub fn install(plugin_dir: &Path, hooks_file: &Path, source: Option<&Path>) -> R
     if !hooks.is_object() {
         bail!("hooks configuration must be an object");
     }
-    hooks["branchlearn"] = json!({"enabled":true,"Stop":[{"type":"command","command":"branchlearn hook","timeout":10}]});
+    let binary = if cfg!(windows) {
+        "branchlearn.exe"
+    } else {
+        "branchlearn"
+    };
+    // A running AGY process may still have the old PATH after first installation.
+    // Use AGY's documented portable home expansion when the standard binary exists.
+    let command = if config::home_dir()
+        .join(".branchlearn/bin")
+        .join(binary)
+        .is_file()
+    {
+        format!("~/.branchlearn/bin/{binary} hook")
+    } else {
+        "branchlearn hook".into()
+    };
+    hooks["branchlearn"] =
+        json!({"enabled":true,"Stop":[{"type":"command","command":command,"timeout":10}]});
     let payload = if let Some(source) = source {
         read_payload(source)?
     } else {

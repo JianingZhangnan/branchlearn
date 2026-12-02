@@ -21,7 +21,21 @@ try {
     $executable = Join-Path $staging 'payload/branchlearn.exe'
     if (-not (Test-Path -LiteralPath $executable)) { throw 'Release binary is missing' }
     New-Item -ItemType Directory -Path $bin -Force | Out-Null
-    Copy-Item -LiteralPath $executable -Destination (Join-Path $bin 'branchlearn.exe') -Force
+    $newBinary = Join-Path $bin ('.branchlearn-new-' + [guid]::NewGuid().ToString('N') + '.exe')
+    try {
+        Copy-Item -LiteralPath $executable -Destination $newBinary
+        for ($copyAttempt = 0; $copyAttempt -lt 20; $copyAttempt++) {
+            try {
+                Move-Item -LiteralPath $newBinary -Destination (Join-Path $bin 'branchlearn.exe') -Force
+                break
+            } catch {
+                if ($copyAttempt -eq 19) { throw }
+                Start-Sleep -Milliseconds 100
+            }
+        }
+    } finally {
+        if (Test-Path -LiteralPath $newBinary) { Remove-Item -LiteralPath $newBinary -Force }
+    }
     $userPath = [string][Environment]::GetEnvironmentVariable('Path', 'User')
     if ($bin -notin ($userPath -split ';')) {
         [Environment]::SetEnvironmentVariable('Path', (($userPath.TrimEnd(';') + ';' + $bin).TrimStart(';')), 'User')
