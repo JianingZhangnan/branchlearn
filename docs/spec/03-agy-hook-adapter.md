@@ -24,7 +24,7 @@
 }
 ```
 
-- **单二进制直连**：安装时将 `branchlearn.exe`（Windows）放入 `~/.branchlearn/bin/` 并加入 `PATH`（或在 `hooks.json` 写入绝对路径，如 `"C:/Users/<user>/.branchlearn/bin/branchlearn.exe hook"`），不依赖任何 Python/Node 运行时或虚拟环境。
+- **单二进制直连（零硬编码绝对路径）**：安装时将 `branchlearn`（Windows 下为 `branchlearn.exe`）放入 `~/.branchlearn/bin/` 并加入 `PATH`；`hooks.json` 直接使用 `"branchlearn hook"` 或 `"~/.branchlearn/bin/branchlearn hook"`（AGY 原生支持自动展开 `~`），不依赖任何 Python/Node 运行时或机器专属绝对路径。
 - **同步执行约束**：AGY Hook 同步阻塞执行，Rust 原生二进制单轮冷启动到落盘目标 **`< 15ms`**，超时兜底 `10s`。
 
 ---
@@ -38,13 +38,13 @@
 ```json
 {
   "conversationId": "371e743e-c517-4811-ac53-469d79d961df",
-  "workspacePaths": ["d:\\BaiduSyncdisk\\FPKS\\Group"],
-  "transcriptPath": "C:\\Users\\zhang\\.gemini\\antigravity\\brain\\371e743e-...\\.system_generated\\logs\\transcript.jsonl",
-  "artifactDirectoryPath": "C:\\Users\\zhang\\.gemini\\antigravity\\brain\\371e743e-...",
+  "workspacePaths": ["<workspace_dir>"],
+  "transcriptPath": "<home>/.gemini/antigravity/brain/<conversation_id>/.system_generated/logs/transcript.jsonl",
+  "artifactDirectoryPath": "<home>/.gemini/antigravity/brain/<conversation_id>",
   "modelName": "gemini-4-neon-high",
   "lastUserInput": "...",
   "hookEventName": "Stop",
-  "cwd": "d:\\BaiduSyncdisk\\FPKS\\Group",
+  "cwd": "<workspace_dir>",
   "executionNum": 1,
   "terminationReason": "NO_TOOL_CALL",
   "error": "",

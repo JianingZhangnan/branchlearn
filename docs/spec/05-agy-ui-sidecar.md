@@ -1,8 +1,8 @@
 # Spec 05 — AGY 侧栏树状视图插件规范（Aux Pane Sidecar UI）
 
 - **定位**：在 Antigravity（AGY 2.0）侧栏（Aux Pane）中实时展示交互式“引用知识树（Quote Tree / DAG）”的**唯一** UI 插件规范。
-- **复用基础**：复用本机原有 `C:\Users\zhang\.gemini\config\plugins\conversation-tree` 的 `sidecar_sdk` 外壳与零依赖原生 JS/SVG 画布组件（`layout.js` / `graph.js`），**完全移除旧插件的 `ForkConversation` 会话分叉副模式及相关 RPC 逻辑**，聚焦轻量化与低维护成本。
-- **源码归属**：统一纳入 `D:\cs\branchleaner\agy-plugin\` 版本管理，通过 `branchlearn install` 原地替换部署至 `~/.gemini/config/plugins/`。
+- **复用基础**：复用原有 `~/.gemini/config/plugins/conversation-tree` 的 `sidecar_sdk` 外壳与零依赖原生 JS/SVG 画布组件（`layout.js` / `graph.js`），**完全移除旧插件的 `ForkConversation` 会话分叉副模式及相关 RPC 逻辑**，聚焦轻量化与低维护成本。
+- **源码归属**：统一纳入仓库内 `agy-plugin/` 目录进行版本管理，通过 `branchlearn install` 原地替换部署至 `~/.gemini/config/plugins/`。
 
 ---
 

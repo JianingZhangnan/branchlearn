@@ -190,7 +190,7 @@ match_confidence: 0.92
   "conversations": {
     "371e743e-c517-4811-ac53-469d79d961df": {
       "parent_conversation_id": null,
-      "transcript_path": "C:/Users/zhang/.gemini/antigravity/brain/371e743e-.../.system_generated/logs/transcript_full.jsonl",
+      "transcript_path": "~/.gemini/antigravity/brain/<conversation_id>/.system_generated/logs/transcript_full.jsonl",
       "processed_user_steps": [0, 44, 48, 50, 52]
     }
   },

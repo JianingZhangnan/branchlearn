@@ -18,15 +18,15 @@
 ```json
 {
   "enabled": true,
-  "vault_root": "D:/BaiduSyncdisk/FPKS",
+  "vault_root": "<vault_root>",
   "default_subdir": "_BranchLearn",
   "activation_mode": "workspace_allowlist",
   "workspace_allowlist": [
-    "D:/BaiduSyncdisk/FPKS"
+    "<vault_root>"
   ],
   "workspace_denylist": [],
   "conversation_bindings": {
-    "371e743e-c517-4811-ac53-469d79d961df": "D:/BaiduSyncdisk/FPKS/Group/_BranchLearn/SU2-SO3"
+    "<conversation_id>": "Group/_BranchLearn/SU2-SO3"
   },
   "allowed_termination_reasons": ["NO_TOOL_CALL"],
   "multi_quote_policy": "lca",
@@ -36,6 +36,8 @@
   "copy_media": true
 }
 ```
+
+> **可移植路径约定**：配置项中的 `vault_root`、`workspace_allowlist` 与 `conversation_bindings` 均支持 `~` 主目录展开与环境变量展开；`conversation_bindings` 的目标路径推荐写成**相对于 `vault_root` 的相对路径**（如 `"Group/_BranchLearn/SU2-SO3"`），实现跨设备无缝同步。
 
 ### 1.3 会话路由决策顺序
 
@@ -59,7 +61,7 @@
    - **Turn 级幂等**：`(conversation_id, user_step)` 已记录在 `state.json.conversations[cid].processed_user_steps` 则跳过；
    - **锚点级幂等**：`(parent_node_id, target_node_id)` 已记录在父节点 `injected_links` 中则不重复插入。
 4. **同步盘清洁约束**：
-   - 禁止在 `D:\BaiduSyncdisk` 下生成 Rust `target/`、`node_modules` 或任何构建缓存；
+   - 禁止在同步盘知识库目录（`<vault_root>`）下生成 Rust `target/`、`node_modules` 或任何构建缓存；
    - `hook.log` 超过 `1MB` 自动轮转为 `hook.log.1`（仅保留 1 份备份）。
 
 ---
@@ -80,7 +82,7 @@
 ### 3.2 目录规划
 
 ```text
-D:\cs\branchleaner\
+branchlearn/
 ├── AGENTS.md
 ├── LICENSE
 ├── README.md

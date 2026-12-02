@@ -1,6 +1,6 @@
 # BranchLearn — 产品需求文档（PRD）
 
-- **项目名称**：BranchLearn（本地仓库：`D:\cs\branchleaner`，远端：`github.com/JianingZhangnan/branchlearn`）
+- **项目名称**：BranchLearn（远端仓库：`github.com/JianingZhangnan/branchlearn`）
 - **当前阶段**：v0.1 — **AGY Hook 方案（Phase 1 MVP，Rust 原生核心 + AGY 唯一对话树插件）**
 - **配套技术规格**：[docs/spec/README.md](./spec/README.md)
 - **日期**：2026-12-03
@@ -166,7 +166,7 @@ Q5（联合引用 Answer 2 与 1.1.1）──▶ Answer 3      ──▶ 按 LCA
 
 1. **极致低延迟**：核心引擎与 Hook CLI 使用 **Rust** 编译为原生静态单文件二进制（`branchlearn.exe` / `branchlearn`），单轮 Hook 冷启动到落盘总耗时目标 **`< 15ms`**（零 GC、零 LLM 调用、零网络请求）。
 2. **强幂等与 Fail-Open**：重复触发 Hook 不重复建文件、不重复插链；任何异常仅写日志并静默返回 `{}`，绝不阻塞或打断 AGY 对话。
-3. **原子写入与同步盘友好**：采用临时文件 + 原子替换写入；遵循 FPKS 同步盘约束，**绝不在 `D:\BaiduSyncdisk` 下安装 `node_modules` 或产生大体积构建缓存**。
+3. **原子写入与同步盘友好**：采用临时文件 + 原子替换写入；遵循同步盘知识库约束，**绝不在同步盘知识库目录（`<vault_root>`）下安装 `node_modules` 或产生大体积构建缓存**。
 4. **终端用户零依赖、傻瓜式分发**：对外通过 GitHub Actions 自动构建 Windows / macOS / Linux 静态单文件 Release + 一键安装命令（终端用户无需安装 Rust / Python / 任何运行库）；AGY 侧栏 UI 仅保留极薄一层原生 `sidecar_sdk` Node.js 壳子调用 `branchlearn` 二进制。
 
 ---
