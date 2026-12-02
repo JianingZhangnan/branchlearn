@@ -1,10 +1,11 @@
 # Independent Phase 1 validation
 
-These tests exercise the published CLI and filesystem protocol, without importing
-the implementation or modifying feature sources. All fixture text is invented.
+These tests exercise the published CLI, filesystem protocol and public service
+error boundaries without modifying feature sources. All fixture text is invented.
 Real conversations, screenshots, backups, and local evidence must stay outside Git.
 
-Build a release binary, then run (Python 3.10+, standard library only):
+Build a release binary, then run (Python 3.10+, standard library; Node 22 for
+the service diagnostic fault-injection contract):
 
 ```powershell
 $env:BRANCHLEARN_BIN = 'D:/path/to/branchlearn.exe'
@@ -63,3 +64,18 @@ installed `sidecar_sdk/register_loader.js` and `BRANCHLEARN_PLUGIN_DIR` to the
 checkout's `agy-plugin`. Without the SDK, these tests explicitly skip in CI; they
 must run locally for acceptance. Static HTTP 200 responses do not establish that
 the actual AGY `plugin://` renderer executes its scripts or displays its controls.
+
+`test_diagnostics_contract.py` verifies opt-in native commit receipts, unchanged
+Hook stdout, collector fault isolation, authentication, default-off/expiry and
+stale/hidden/old-bundle rejection. Its synthetic HTTP frames certify diagnostic
+guards only. Actual renderer timing requires the real host and CUA evidence.
+
+`measure_real_ui_refresh.py` operates on an explicitly configured real session,
+backs it up outside Git, and temporarily renames/restores one node through the
+native CLI. Its private access file supplies the actual Sidecar base/token,
+conversation/session/node, original and temporary title, binary and CUA adoption
+evidence. It records native invocation epochs, the native commit receipt and all
+renderer records. The invocation-start-to-double-rAF upper bound includes native
+startup/write overhead and excludes screenshot round trips. `--release-file`
+allows a CUA snapshot before automatic restoration (bounded to 45 seconds).
+Never store access files, reports or backups in Git. No model prompt is sent.

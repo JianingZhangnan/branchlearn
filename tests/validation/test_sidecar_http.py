@@ -162,7 +162,7 @@ class SidecarHttp(CliContract):
         self.assertIn('no-store', headers.get('Cache-Control', ''))
         self.assertIn('content="' + version + '"', html)
         prefix = '/ui/' + version + '/'
-        for name in ['styles.css', 'graph.css', 'layout.js', 'graph.js', 'app.js']:
+        for name in ['styles.css', 'graph.css', 'layout.js', 'graph.js', 'diagnostics.js', 'app.js']:
             self.assertIn(prefix + name, html)
             status, _, resource_headers = self.request(prefix + name, method='GET', authorized=False)
             self.assertEqual(status, 200)
