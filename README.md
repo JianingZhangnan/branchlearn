@@ -2,13 +2,12 @@
 
 **BranchLearn** 是一个面向 Antigravity（AGY）与 Obsidian 的引用驱动学习树归档工具。它通过 AGY `Stop` Hook 在后台静默读取对话记录，将线性聊天按 `@[Quote]` 引用位置自动整理为可自由改名、公式无损、支持联合引用（DAG）的 Markdown 笔记库，并在 AGY 侧栏提供唯一的交互式对话树视图。
 
-> **当前版本与核对说明**
-> - **开发阶段**：Phase 1 MVP（核心功能与独立验收仍在修复/进行中）。
-> - **文档核对基准**：基于 `implementation` 工作区 `branchlearn 0.1.0` 源码、`scripts/` 安装脚本及 CLI `--help` 实测输出（Git 基线提交 `b71681cc1e213149a23213ac46ef3a39814db6a7` 之上的未提交 Phase 1 实现），核对时间：`2026-12-02T13:38-05:00`。
-> - **现状边界**：
+> **当前版本与状态说明**
+> - **适用版本**：`branchlearn 0.1.0`（Phase 1，文档核对基线对应 PR #3 提交 `0fb99d9`，核对时间：`2026-12-02T14:00-05:00`）。
+> - **当前约束**：
 >   - 仓库尚未发布正式 GitHub Release，一键安装脚本当前无法从远端下载预编译包，请先通过源码构建安装。
->   - 跨平台实测、`Hook < 15ms` 与 `UI < 500ms` 热刷新等指标尚在独立验收中，本文档不作已达标承诺。
->   - Phase 2/3 规划能力（如 `branchlearn fork` 反向开新对话、`\qlink` 公式内链、Obsidian ACP 前端）不属于本轮功能。
+>   - 跨平台实测、`Hook < 15ms` 与 `UI < 500ms` 刷新等性能指标尚在独立验收中，暂不声称已达标。
+>   - Phase 2/3 规划能力（如 `branchlearn fork` 反向开新对话、`\qlink` 公式内链、Obsidian ACP 前端）不属于当前版本范围。
 
 ---
 
@@ -25,7 +24,7 @@
   - 对话上传的图片/手写稿自动按 SHA-256 去重拷贝至 `<session_dir>/assets/`，以 `![[assets/...]]` 嵌入问题区。
 - **改名不断链 & 解绑保留数据**：
   - 随时可在 Obsidian、AGY 侧栏或 CLI 将 `1.1.md` 改名为 `1.1 标题.md`，系统按 `node_id` 与 Frontmatter 兜底识别并同步双链与索引。
-  - 解绑会话仅移除绑定配置，已生成的笔记、图片与状态目录全部完整保留。
+  - 解绑会话仅移除显式绑定并保留所有已生成的笔记、图片与状态目录；在默认 `bound_only` 模式下解绑即停止捕获（若启用了 `workspace_allowlist` 且工作区仍命中规则，需同时移除或禁用自动激活规则才能停止自动归档）。
 
 ---
 
@@ -92,8 +91,10 @@ branchlearn doctor
   打开目标对话的 AGY 侧栏“对话树”面板，填写目标目录（支持相对于 `vault_root` 的路径，如 `_BranchLearn/TopicA`），点击 **“开启并导入已有轮次”**。
 - **方式 B：使用 CLI 绑定当前或新对话**
   ```bash
+  # 立即绑定并导入该会话已有的历史轮次
   branchlearn bind <conversation_id> "_BranchLearn/TopicA" --import-existing
   ```
+  > 若省略 `--import-existing`，`bind` 只写入绑定关系并延迟导入历史；下一次正常触发 `Stop` Hook 时仍会回放并归档该对话此前未处理的历史轮次。
 - **方式 C：离线导入任意历史记录**
   ```bash
   branchlearn import /path/to/transcript_full.jsonl --out "<vault_root>/_BranchLearn/TopicA"
@@ -113,8 +114,8 @@ branchlearn doctor
 | :--- | :--- |
 | `branchlearn install` | 安装 AGY `Stop` Hook（`hooks.json`）并部署唯一对话树插件 |
 | `branchlearn doctor` | 检查二进制路径、配置文件、Vault 可写性、Hook、插件唯一性与日志 |
-| `branchlearn bind <cid> <dir> [--import-existing]` | 绑定会话到学习目录（可选立即导入已有轮次） |
-| `branchlearn unbind <cid>` | 解除会话绑定（**保留所有已生成笔记与附件**） |
+| `branchlearn bind <cid> <dir> [--import-existing]` | 绑定会话到学习目录（`--import-existing` 立即导入已有轮次；否则在下次 Hook 触发时回放未处理历史） |
+| `branchlearn unbind <cid>` | 解除显式会话绑定（**保留所有已生成笔记与附件**；`bound_only` 下停止该会话捕获） |
 | `branchlearn import <transcript> --out <dir>` | 从历史 `transcript_full.jsonl` / `transcript.jsonl` 离线生成学习树 |
 | `branchlearn rename <session_dir> <node_id> <title>` | 原子重命名节点、更新同目录双链并重建 `_index.md` |
 | `branchlearn sync <session_dir>` | 手动对已登记会话执行增量补同步 |

@@ -1,9 +1,10 @@
 # BranchLearn 用户使用指南（Phase 1）
 
-> **文档核对基准与状态声明**
-> - **核对源码与版本**：依据 `implementation` 工作区 `branchlearn 0.1.0` 源码、`scripts/install.ps1`、`scripts/install.sh` 及 CLI `--help` 实际输出编写（基于基线提交 `b71681cc1e213149a23213ac46ef3a39814db6a7` 之上的未提交 Phase 1 代码），本机核对时间：`2026-12-02T13:38-05:00`。
-> - **能力边界**：
->   - 核心实现与独立验收仍在修复和验证中；本文档不把规划目标写成已验证实测结果（例如尚未发布 GitHub Release、尚未完成跨平台实测与 `<15ms` / `<500ms` 验收）。
+> **文档版本与状态说明**
+> - **适用版本**：`branchlearn 0.1.0`（Phase 1，核对基线对应 PR #3 提交 `0fb99d9f2cad595beb548aab24f642d8cc090f7e`、安装脚本及 CLI `--help` 实测输出），核对时间：`2026-12-02T14:00-05:00`。
+> - **当前约束**：
+>   - 仓库尚未发布正式 GitHub Release，在线一键安装脚本当前无法拉取预编译包，请先通过源码构建安装。
+>   - 跨平台实测、`Hook < 15ms` 与 `UI < 500ms` 刷新等性能指标尚在独立验收中，本文档不作已达标承诺。
 >   - Phase 2/3 的 `branchlearn fork`、`\qlink` 宏与 Obsidian ACP 前端不在本轮文档与 Phase 1 使用范围内。
 
 ---
@@ -194,7 +195,7 @@ branchlearn install --plugin-dir /path/to/plugin --hooks-file /path/to/hooks.jso
 
 **使用 CLI 绑定**：
 ```bash
-# 仅绑定（从下一轮对话开始同步）
+# 仅写入绑定（延迟导入：下一次正常触发 Stop Hook 时仍会回放该会话全部未处理的历史轮次）
 branchlearn bind <conversation_id> "_BranchLearn/Algebra"
 
 # 绑定并立即导入该会话已有的历史轮次
@@ -203,6 +204,8 @@ branchlearn bind <conversation_id> "_BranchLearn/Algebra" --import-existing
 # 若记录不在默认 AGY 目录，可手动指定 transcript 文件
 branchlearn bind <conversation_id> "_BranchLearn/Algebra" --import-existing --transcript /path/to/transcript_full.jsonl
 ```
+
+> **注意**：不带 `--import-existing` 的裸 `bind` **不会**排除或跳过已有历史轮次，它只是把历史导入推迟到下一次正常触发 `Stop` Hook 时执行；届时 Hook 会按顺序回放并归档该对话中所有尚未记录到 `processed_user_steps` 的已完成轮次。若希望立即落盘已有轮次，请加上 `--import-existing`（默认按 `<BRANCHLEARN_AGY_HOME>/brain/<cid>/.system_generated/logs/transcript.jsonl` 定位，若同目录存在 `transcript_full.jsonl` 会自动优先使用）。
 
 ### 4.2 Quote 树与 DAG 规则
 
@@ -223,7 +226,7 @@ BranchLearn 根据用户提问中的 `@[Quote]` 文本块自动构建树状/DAG 
 
 ### 4.3 解绑会话（保留所有数据）
 
-当你不再希望某个对话继续向笔记目录写入新节点时，可以随时解绑：
+当你不再希望某个对话继续向当前绑定的目录写入新节点时，可以随时解绑：
 
 - **AGY 侧栏**：点击主题栏右侧 **“解除绑定”**。
 - **CLI**：
@@ -232,6 +235,10 @@ BranchLearn 根据用户提问中的 `@[Quote]` 文本块自动构建树状/DAG 
   ```
 
 **解绑只会从配置文件的 `conversation_bindings` 中删除该会话 ID**。学习目录中的全部 `.md` 笔记、`assets/` 图片、`_index.md` 与 `.branchlearn/state.json` 均保持原样，不会删除任何学习资料。
+
+> **关于停止自动捕获的规则边界**：
+> - 在默认的 `"activation_mode": "bound_only"` 模式下，解绑后会立即停止该会话的后续 Hook 捕获。
+> - 如果你启用了 `"activation_mode": "workspace_allowlist"` 且当前工作区仍命中 `workspace_allowlist`（且未被 `workspace_denylist` 排除），**仅执行 `unbind` 并不会阻止后续自动归档**：下一次 `Stop` Hook 仍会按工作区规则路由到 `<vault_root>/<default_subdir>/<YYYY-MM-DD>_<cid前8位>/` 并新建一棵自动归档树。若需彻底停止自动捕获，还需同时关闭或移除匹配的自动激活规则（例如改回 `"bound_only"`、将对应工作区从 `workspace_allowlist` 移除或加入 `workspace_denylist`，或设置 `"enabled": false`）。
 
 ---
 
@@ -300,14 +307,15 @@ branchlearn rebuild-index "<vault_root>/_BranchLearn/TopicA"
   ```markdown
   > ↳ [[1.1 中心扩张为什么必要|1.1]] — *这个等号怎么来的*
   ```
+- **Obsidian Vault 自动定位**：在生成 `obsidian://open` 跳转链接时，若配置了 `vault_root` 且学习目录位于其下则以 `vault_root` 作为 Vault 根；否则会从学习目录向上查找 `.obsidian` 目录，未找到时再回退为学习目录本身。
 
 ### 6.3 媒体附件与公式无损保障
 
 - **媒体持久化**：当 `copy_media` 为 `true` 时，读取提问 `media` 列表中的本地文件，计算内容 SHA-256 前 10 位生成 `assets/media_<hash10><ext>`（不同内容发生前 10 位碰撞时自动回退为完整 SHA-256），存在相同文件则跳过拷贝，避免重复占用同步盘空间。
 - **公式零破坏**：
   - 块切分器识别 8 类 Markdown 块（`heading`、`paragraph`、`display_math`、`list`、`blockquote`、`table`、`fenced_code`、`branch_anchor`）。
-  - 骨架匹配仅在内存中进行 Unicode NFKC 规范化与 LaTeX 命令剥离（保留 `det`、`sin`、`cos`、`tan`、`log`、`ln`、`exp`、`lim`、`min`、`max` 等文本函数名）。
-  - 在写入新锚点或改名重写双链前，均执行 `verify_math_integrity`，逐个比对 `$ ... $`、`$$ ... $$`、`\[ ... \]`、`\( ... \)` 原始切片字节（自动跳过围栏代码块与行内反引号代码）；一旦发现任何字节变动即中止该处插入并降级至 `## Branches`。
+  - 骨架匹配仅在内存中进行 Unicode NFKC 规范化与 LaTeX 命令剥离（保留 `det`、`sin`、`cos`、`tan`、`log`、`ln`、`exp`、`lim`、`min`、`max` 等文本函数名），并对 AGY 多行 KaTeX 剪贴板复制格式（渲染树与 TeX 源码并存）进行多片段证据校验。
+  - 在写入新锚点或改名重写双链前，均执行 `verify_math_integrity`，逐个比对 `$ ... $`、`$$ ... $$`、`\[ ... \]`、`\( ... \)` 原始切片字节（同时跳过围栏代码块与行内反引号代码）；一旦发现任何字节变动即中止该处插入并降级至 `## Branches`。
 
 ---
 
@@ -322,8 +330,8 @@ branchlearn rebuild-index "<vault_root>/_BranchLearn/TopicA"
 | 命令与参数 | 说明 |
 | :--- | :--- |
 | `branchlearn import <TRANSCRIPT_PATH> --out <OUT> [--policy <lca\|first_quote\|last_quote>] [--no-media] [--conversation-id <CONVERSATION_ID>]` | 离线回放对话记录生成学习树 |
-| `branchlearn bind <CONVERSATION_ID> <TARGET_DIR> [--import-existing] [--transcript <TRANSCRIPT>]` | 绑定对话到目标学习目录 |
-| `branchlearn unbind <CONVERSATION_ID>` | 解绑对话（保留笔记文件） |
+| `branchlearn bind <CONVERSATION_ID> <TARGET_DIR> [--import-existing] [--transcript <TRANSCRIPT>]` | 绑定对话到目标学习目录（加 `--import-existing` 立即导入已有轮次；否则延迟至下次正常 Hook 回放未处理历史） |
+| `branchlearn unbind <CONVERSATION_ID>` | 移除显式绑定（保留笔记文件；`bound_only` 下停止该会话捕获，详见 4.3 节） |
 | `branchlearn rename <SESSION_DIR> <NODE_ID> <NEW_TITLE>` | 重命名节点标题并同步双链与索引 |
 | `branchlearn sync <SESSION_DIR>` | 对已绑定会话增量补同步 |
 | `branchlearn rebuild-index <SESSION_DIR>` | 重建 `_index.md` 与跨文件双链 |
