@@ -39,7 +39,7 @@ Sample A is a recent confirmed pure SU(2) learning session: seven user turns, tw
 native Quote turns, one existing attachment. Newer unquoted sessions and a session
 mixing learning with website publication were excluded. Identifiers, exact titles,
 questions, paths and original screenshots belong only in the private manifest.
-Supplemental sample B contains 187 records, 15 mathematical user records, one Quote
-turn and 12 media references. It contains problem-solving and mathematical note
-edits, with no software feature-development requests. Duplicate source step indices
-are recorded separately from unique turn identity in the private inventory.
+Supplemental stress sample B contains conflicting source records reusing a step.
+It is excluded from the clean acceptance sample set pending source-history review;
+the auditor checks all of its answer and media records and flags the collision.
+Sample A remains the latest confirmed qualifying learning session.

@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import time
 
-from fixtures import CID, ROOT_TEXT, answer, turn, user
+from fixtures import CID, ROOT_TEXT, OTHER_TEXT, answer, turn, user
 from test_cli_contract import CliContract
 
 
@@ -23,6 +23,16 @@ class BoundaryContract(CliContract):
         text = self.text('1')
         self.assertLess(text.index('Birch paragraph ends here.'), text.index('> ↳ '))
         self.assertLess(text.index('> ↳ '), text.index('Cedar untouched tail.'))
+
+    def test_long_exact_quote_spanning_eight_blocks(self):
+        paragraphs = ['Section %d carries distinct mathematical evidence %d.' % (i, i * 137) for i in range(9)]
+        raw = '\n\n'.join(paragraphs)
+        quote = '\n\n'.join(paragraphs[:8])
+        self.import_(turn(0, 'start', raw) + turn(2, '@[Quote] explain', 'result', [quote]))
+        text = self.text('1')
+        self.assertIn('> ↳ ', text, 'Long exact quotes must not degrade to fallback')
+        self.assertLess(text.index(paragraphs[7]), text.index('> ↳ '))
+        self.assertLess(text.index('> ↳ '), text.index(paragraphs[8]))
 
     def test_fenced_code_and_list_table_blocks_preserved(self):
         blocks = ['```latex\n\\alpha $literal$\n```',
@@ -216,6 +226,13 @@ class BoundaryContract(CliContract):
         self.assertEqual((self.out / '1.md').read_bytes(), original)
         self.assertEqual(duplicate.read_text(encoding='utf-8'), 'USER-OWNED-DUPLICATE')
 
+    def test_case_only_title_rename_works_across_platforms(self):
+        self.import_(turn(0, 'start', ROOT_TEXT))
+        self.run_cli('rename', self.out, '1', 'topic')
+        self.run_cli('rename', self.out, '1', 'Topic')
+        self.assertEqual(self.note('1').stem, '1 Topic')
+        self.assertIn('[[1 Topic', (self.out / '_index.md').read_text(encoding='utf-8'))
+
     def test_recovery_journal_rejects_parent_directory_write(self):
         self.import_(turn(0, 'start', ROOT_TEXT))
         outside = self.out.parent / 'outside.md'
@@ -224,6 +241,43 @@ class BoundaryContract(CliContract):
         self.hook()
         self.assertFalse(outside.exists())
         self.assertIn(ROOT_TEXT, self.text('1'))
+
+    def test_partial_publication_recovers_all_nodes_without_duplicate_anchors(self):
+        entries = turn(0, 'Aster', ROOT_TEXT) + turn(2, 'Cedar', OTHER_TEXT)
+        self.import_(entries)
+        entries += turn(4, '@[Quote] @[Quote] combine', 'Combined result',
+                        ['Aster group has an identity element.', OTHER_TEXT])
+        self.write(entries)
+        # A directory where the index must publish deterministically fails an
+        # atomic replacement after the journal and parent-note writes. It avoids
+        # a timing-dependent kill race and never touches real user data.
+        obstruction = self.out / '_index.md'
+        obstruction.rename(self.out / '_index.before.md')
+        obstruction.mkdir()
+        result = self.run_cli('sync', self.out, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue(obstruction.is_dir())
+        self.assertTrue((self.out / '.branchlearn/transaction.json').is_file())
+        self.assertEqual(len(self.state()['nodes']), 2, 'State cursor must publish last')
+        obstruction.rmdir()
+        self.run_cli('sync', self.out)
+        self.assertEqual(len(self.state()['nodes']), 3)
+        self.assertFalse((self.out / '.branchlearn/transaction.json').exists())
+        self.assertEqual(self.text('1').count('> ↳ '), 1)
+        self.assertEqual(self.text('2').count('> ↳ '), 1)
+        self.assertIn('Combined result', self.text('3'))
+        before = self.text('1')
+        self.run_cli('sync', self.out)
+        self.assertEqual(self.text('1'), before)
+
+    def test_hook_error_log_rotates_at_one_megabyte(self):
+        log = self.home / '.branchlearn/hook.log'
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_bytes(b'x' * (1_048_576 + 1))
+        result = self.run_cli('hook', stdin='{')
+        self.assertEqual(result.stdout.strip(), '{}')
+        self.assertEqual(log.with_name('hook.log.1').stat().st_size, 1_048_576 + 1)
+        self.assertLess(log.stat().st_size, 5000)
 
 
 def load_tests(loader, standard_tests, pattern):

@@ -29,7 +29,9 @@ python tests/validation/benchmark_hook.py --binary BINARY --count 30 --report PR
 
 The audit compares complete visible answers after removing generated anchor lines,
 checks completed turn counts and exact attachment hashes, and reports missing source
-media separately. It does not certify quote placement: manually inspect every source
+media separately. Conflicting source records reusing a user step require explicit
+review and make the audit fail; their answers and media are all checked. The auditor
+does not certify quote placement: manually inspect every source
 edge and formula anchor. Timing reports separate successful new turns from no-op
 Hooks and include native process startup; uncontrolled OS caches are disclosed.
 

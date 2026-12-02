@@ -1,4 +1,6 @@
 name: Independent Phase 1 CLI contracts
+permissions:
+  contents: read
 on:
   workflow_dispatch:
   pull_request:

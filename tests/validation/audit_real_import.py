@@ -38,10 +38,18 @@ def audit(transcript, session):
     expected = expected_turns(transcript)
     nodes = state['nodes']
     issues, checked_media = [], []
-    unique = {}
+    unique, collisions = {}, []
     for turn in expected:
-        unique.setdefault(int(turn['user']['step_index']), turn)
-    for step, turn in unique.items():
+        step = int(turn['user']['step_index'])
+        if step in unique and turn != unique[step]:
+            collisions.append(step)
+        unique.setdefault(step, turn)
+    if collisions:
+        issues.append(dict(issue='source-identity-collision-requires-review', steps=sorted(set(collisions))))
+    # Inspect every source record, including attachments on colliding identities.
+    # A deduplication key must not silently remove evidence from the auditor.
+    for turn in expected:
+        step = int(turn['user']['step_index'])
         matches = [n for n in nodes.values() if n['user_step'] == step]
         if len(matches) != 1:
             issues.append(dict(step=step, issue='node-cardinality', actual=len(matches)))
@@ -85,6 +93,7 @@ def audit(transcript, session):
         issues.append(dict(issue='total-node-count', expected=len(unique), actual=len(nodes)))
     return dict(source_sha256=hashlib.sha256(transcript.read_bytes()).hexdigest(),
                 expected_turns=len(expected), unique_user_steps=len(unique), actual_nodes=len(nodes),
+                colliding_user_steps=sorted(set(collisions)),
                 quote_turns=sum('@[Quote]' in t['user'].get('content', '') for t in expected),
                 checked_media=checked_media, issues=issues, passed=not issues)
 
