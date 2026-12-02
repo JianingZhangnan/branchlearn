@@ -467,8 +467,22 @@ pub fn rename_node(dir: &Path, node_id: &str, title: &str) -> Result<PathBuf> {
         s.save(vec![], true)?;
         return Ok(new);
     }
-    let case_only = cfg!(windows) && new.exists() && old.canonicalize()? == new.canonicalize()?;
-    if new.exists() && !case_only {
+    let destination_exists = new.exists();
+    // Filesystem identity, rather than the compilation OS, determines whether
+    // the destination is another spelling of this entry (APFS, NTFS, etc.).
+    let mut destination_alias = false;
+    if destination_exists && same_file::is_same_file(&old, &new)? {
+        let mut distinct_entry = false;
+        for entry in fs::read_dir(dir)? {
+            if entry?.file_name() == new.file_name().unwrap() {
+                distinct_entry = true;
+                break;
+            }
+        }
+        // A separately listed hard link/symlink is still an occupied destination.
+        destination_alias = !distinct_entry;
+    }
+    if destination_exists && !destination_alias {
         bail!("destination already exists");
     }
     let old_stem = storage::stem(&old);
@@ -478,11 +492,11 @@ pub fn rename_node(dir: &Path, node_id: &str, title: &str) -> Result<PathBuf> {
     s.files.insert(node_id.into(), new.clone());
     s.state.filenames.insert(node_id.into(), new_stem);
     s.dirty = true;
-    if case_only {
+    if destination_alias {
         s.forced_docs.insert(node_id.into());
     }
     s.save(
-        if case_only {
+        if destination_alias {
             vec![]
         } else {
             vec![old.file_name().unwrap().to_string_lossy().into_owned()]
