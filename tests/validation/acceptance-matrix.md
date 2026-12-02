@@ -1,7 +1,8 @@
 # Phase 1 independent acceptance matrix
 
-Status at baseline `b71681c`: implementation pending. Nothing in this document is a
-claim of passing acceptance. Public reports use sample aliases and aggregate counts.
+This is the coverage map. Head-specific results and remaining gates are recorded
+in PR reviews and private local evidence. Coverage alone does not establish passing
+acceptance. Public reports use sample aliases and aggregate counts.
 
 | Specification | Automated contract / review scope | Required local evidence |
 | --- | --- | --- |
@@ -13,8 +14,8 @@ claim of passing acceptance. Public reports use sample aliases and aggregate cou
 | US8, Spec01 | natural numeric order; index summaries; escaped Mermaid labels; live filenames; parent/conversation schema | Obsidian navigation, rendering and graph |
 | Spec02 | eight blocks; precise/normalized/cross-block/ambiguous/fallback match; append order; math bytes and body preservation | real formulas byte slices and Obsidian rendering |
 | Spec04 config | env/workspace/global precedence; bindings; allow/deny boundaries; Windows case/slashes; expansions; disabled | isolated routing tests; no development conversation capture |
-| Spec04 storage | same/cross-conversation idempotence; process contention; lock timeout; atomic write review; log rotation; recoverable failures | duplicate sync/hook hashes; fault/concurrency logs |
-| US9/10, Spec05 | authenticated POST routes; missing token; no Fork RPC; only one plugin; startup/read/rename/bind/open failures | CUA sidebar, bind-import, preview, pan/zoom/fit/latest, merge highlight, rename, hot refresh <500ms, double-click Obsidian |
+| Spec04 storage | same/cross-conversation idempotence; process contention; lock timeout; atomic write review; log rotation; partial-publication and case-rename recovery; preserve edits after interruption | duplicate sync/hook hashes; fault/concurrency logs |
+| US9/10, Spec05 | authenticated POST routes; missing token; no Fork RPC; only one plugin; startup/read/rename/bind/open failures; Vault detection and Obsidian space/delimiter encoding | CUA sidebar, resource-version adoption, bind-import, preview, pan/zoom/fit/latest, merge highlight, rename, hot refresh <500ms with observer overhead, double-click Obsidian |
 | Spec04 deploy | backup and merge unrelated hooks; custom targets; conflicting plugins; doctor; portable scripts and release packages | predeploy manifest and rollback copies; live doctor; Windows/macOS/Linux CI |
 | PRD performance | native release process wall time, successful new turn separate from no-op; no network/LLM dependencies | mean <15ms cold process to durable files; fixture size, n, p50/p95/max |
 
