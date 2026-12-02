@@ -31,6 +31,7 @@ struct Session {
     docs: BTreeMap<String, String>,
     dirty: bool,
     forced_docs: HashSet<String>,
+    case_renames: Vec<storage::CaseRename>,
 }
 impl Session {
     fn open(dir: &Path) -> Result<Self> {
@@ -68,6 +69,7 @@ impl Session {
             docs: BTreeMap::new(),
             dirty: false,
             forced_docs: HashSet::new(),
+            case_renames: vec![],
         };
         s.reconcile_names()?;
         Ok(s)
@@ -139,7 +141,12 @@ impl Session {
             ".branchlearn/state.json".into(),
             serde_json::to_string_pretty(&self.state)?,
         );
-        storage::commit(&self.dir, writes, removes)?;
+        storage::commit_with_renames(
+            &self.dir,
+            writes,
+            removes,
+            std::mem::take(&mut self.case_renames),
+        )?;
         self.dirty = false;
         Ok(())
     }
@@ -494,6 +501,11 @@ pub fn rename_node(dir: &Path, node_id: &str, title: &str) -> Result<PathBuf> {
     s.dirty = true;
     if destination_alias {
         s.forced_docs.insert(node_id.into());
+        s.case_renames.push(storage::plan_case_rename(
+            dir,
+            &old.file_name().unwrap().to_string_lossy(),
+            &new.file_name().unwrap().to_string_lossy(),
+        )?);
     }
     s.save(
         if destination_alias {

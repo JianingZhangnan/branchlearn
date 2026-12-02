@@ -8,6 +8,7 @@ use crate::Result;
 use anyhow::{bail, Context};
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs::{self, File, OpenOptions},
@@ -64,6 +65,35 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
 struct Journal {
     writes: BTreeMap<String, String>,
     removes: Vec<String>,
+    #[serde(default)]
+    renames: Vec<CaseRename>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CaseRename {
+    pub from: String,
+    pub to: String,
+    pub via: String,
+    pub original_sha256: String,
+}
+pub fn plan_case_rename(dir: &Path, from: &str, to: &str) -> Result<CaseRename> {
+    let original = fs::read(relative_target(dir, from)?)?;
+    let temp = tempfile::Builder::new()
+        .prefix(".branchlearn-rename-")
+        .tempfile_in(dir)?;
+    let via = temp
+        .path()
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    temp.close()?;
+    sync_directory(dir)?;
+    Ok(CaseRename {
+        from: from.into(),
+        to: to.into(),
+        via,
+        original_sha256: format!("{:x}", Sha256::digest(original)),
+    })
 }
 fn relative_target(dir: &Path, name: &str) -> Result<PathBuf> {
     let p = Path::new(name);
@@ -71,6 +101,107 @@ fn relative_target(dir: &Path, name: &str) -> Result<PathBuf> {
         bail!("invalid transaction path");
     }
     Ok(dir.join(p))
+}
+fn validate_journal(dir: &Path, j: &Journal) -> Result<()> {
+    for name in j.writes.keys().chain(j.removes.iter()) {
+        relative_target(dir, name)?;
+    }
+    let mut used = std::collections::HashSet::new();
+    for r in &j.renames {
+        for name in [&r.from, &r.to, &r.via] {
+            relative_target(dir, name)?;
+            if Path::new(name).components().count() != 1 || !used.insert(name) {
+                bail!("invalid rename transaction paths");
+            }
+            if j.removes.contains(name) {
+                bail!("rename alias must not be removed");
+            }
+        }
+        if !r.via.starts_with(".branchlearn-rename-")
+            || !j.writes.contains_key(&r.to)
+            || r.original_sha256.len() != 64
+            || !r.original_sha256.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            bail!("invalid rename transaction");
+        }
+    }
+    Ok(())
+}
+fn exact_entry(dir: &Path, name: &str) -> Result<bool> {
+    for entry in fs::read_dir(dir)? {
+        if entry?.file_name() == name {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+fn verify_rename_content(path: &Path, r: &CaseRename, j: &Journal) -> Result<()> {
+    if !fs::symlink_metadata(path)?.file_type().is_file() {
+        bail!("rename recovery found an unexpected file type");
+    }
+    let hash = format!("{:x}", Sha256::digest(fs::read(path)?));
+    let target_hash = format!("{:x}", Sha256::digest(j.writes[&r.to].as_bytes()));
+    if hash != r.original_sha256 && hash != target_hash {
+        bail!("rename recovery found modified content; preserved file and journal");
+    }
+    Ok(())
+}
+fn sync_directory(dir: &Path) -> Result<()> {
+    #[cfg(unix)]
+    File::open(dir)?.sync_all()?;
+    #[cfg(not(unix))]
+    let _ = dir;
+    Ok(())
+}
+fn apply_case_renames(dir: &Path, j: &Journal) -> Result<()> {
+    for r in &j.renames {
+        let from = relative_target(dir, &r.from)?;
+        let to = relative_target(dir, &r.to)?;
+        let via = relative_target(dir, &r.via)?;
+        let source_present = exact_entry(dir, &r.from)?;
+        let target_present = exact_entry(dir, &r.to)?;
+        let via_present = exact_entry(dir, &r.via)?;
+        if (source_present && target_present) || (via_present && (source_present || target_present))
+        {
+            bail!("rename recovery found conflicting directory entries");
+        }
+        if target_present {
+            verify_rename_content(&to, r, j)?;
+            continue;
+        }
+        if via_present {
+            verify_rename_content(&via, r, j)?;
+        } else if source_present {
+            verify_rename_content(&from, r, j)?;
+            fs::rename(&from, &via)?;
+            sync_directory(dir)?;
+        } else {
+            // All entries missing can be restored from the durable journal payload.
+            if from.exists() || to.exists() || via.exists() {
+                bail!("rename recovery found a different filename spelling");
+            }
+            continue;
+        }
+        // The old entry has actually left the namespace, so this creates the
+        // requested spelling even on APFS where overwrite preserves target case.
+        if to.exists() {
+            bail!("rename destination became occupied");
+        }
+        fs::rename(&via, &to)?;
+        sync_directory(dir)?;
+        if !exact_entry(dir, &r.to)? {
+            bail!("filesystem did not publish the requested filename");
+        }
+    }
+    Ok(())
+}
+fn verify_case_targets(dir: &Path, j: &Journal) -> Result<()> {
+    for r in &j.renames {
+        if !exact_entry(dir, &r.to)? {
+            bail!("rename transaction has not published requested spelling");
+        }
+    }
+    Ok(())
 }
 type Staged = Vec<(PathBuf, tempfile::NamedTempFile)>;
 fn stage_writes(dir: &Path, writes: &BTreeMap<String, String>) -> Result<Staged> {
@@ -111,11 +242,16 @@ fn flush_staged(staged: &Staged) -> Result<()> {
     })
 }
 fn publish_staged(dir: &Path, mut staged: Staged, j: &Journal) -> Result<()> {
+    apply_case_renames(dir, j)?;
     // Publish the cursor/topology last; viewers use it as the commit boundary.
     staged.sort_by_key(|(p, _)| p.ends_with(".branchlearn/state.json"));
     for (target, temp) in staged {
+        if target.ends_with(".branchlearn/state.json") {
+            verify_case_targets(dir, j)?;
+        }
         temp.persist(&target).map_err(|e| e.error)?;
     }
+    verify_case_targets(dir, j)?;
     #[cfg(unix)]
     for folder in [dir.to_path_buf(), dir.join(".branchlearn")] {
         File::open(folder)?.sync_all()?;
@@ -138,16 +274,27 @@ pub fn recover_transaction(dir: &Path) -> Result<()> {
         return Ok(());
     }
     let j: Journal = serde_json::from_slice(&fs::read(&path)?)?;
+    validate_journal(dir, &j)?;
     let staged = stage_writes(dir, &j.writes)?;
     flush_staged(&staged)?;
     publish_staged(dir, staged, &j)
 }
 pub fn commit(dir: &Path, writes: BTreeMap<String, String>, removes: Vec<String>) -> Result<()> {
+    commit_with_renames(dir, writes, removes, vec![])
+}
+pub fn commit_with_renames(
+    dir: &Path,
+    writes: BTreeMap<String, String>,
+    removes: Vec<String>,
+    renames: Vec<CaseRename>,
+) -> Result<()> {
     let timing = Instant::now();
-    for name in writes.keys().chain(removes.iter()) {
-        relative_target(dir, name)?;
-    }
-    let j = Journal { writes, removes };
+    let j = Journal {
+        writes,
+        removes,
+        renames,
+    };
+    validate_journal(dir, &j)?;
     let mut staged = stage_writes(dir, &j.writes)?;
     let journal_path = dir.join(".branchlearn/transaction.json");
     fs::create_dir_all(journal_path.parent().unwrap())?;
