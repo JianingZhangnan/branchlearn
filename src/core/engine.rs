@@ -32,6 +32,7 @@ struct Session {
     dirty: bool,
     forced_docs: HashSet<String>,
     case_renames: Vec<storage::CaseRename>,
+    prepared: storage::PreparedFiles,
 }
 impl Session {
     fn open(dir: &Path) -> Result<Self> {
@@ -70,6 +71,7 @@ impl Session {
             dirty: false,
             forced_docs: HashSet::new(),
             case_renames: vec![],
+            prepared: storage::PreparedFiles::default(),
         };
         s.reconcile_names()?;
         Ok(s)
@@ -141,11 +143,12 @@ impl Session {
             ".branchlearn/state.json".into(),
             serde_json::to_string_pretty(&self.state)?,
         );
-        storage::commit_with_renames(
+        storage::commit_prepared(
             &self.dir,
             writes,
             removes,
             std::mem::take(&mut self.case_renames),
+            std::mem::take(&mut self.prepared),
         )?;
         self.dirty = false;
         Ok(())
@@ -238,8 +241,70 @@ pub fn sync_turns(
 ) -> Result<SyncReport> {
     let timing = std::time::Instant::now();
     config.validate()?;
-    let mut session = Session::open(dir)?;
+    let session = Session::open(dir)?;
     storage::trace_timing("session_open", timing);
+    apply_turns(dir, turns, config, transcript_path, session, None)
+}
+/// Parse a source concurrently with lock/recovery/state loading. The producer
+/// must succeed before any new note is published; source size is allocation-only.
+pub fn sync_produced_turns<F>(
+    dir: &Path,
+    config: &Config,
+    transcript_path: &Path,
+    conversation_id: &str,
+    producer: F,
+) -> Result<SyncReport>
+where
+    F: FnOnce() -> Result<Vec<TurnInput>> + Send,
+{
+    config.validate()?;
+    let length = fs::metadata(transcript_path).ok().map(|m| m.len());
+    std::thread::scope(|scope| {
+        let source = std::thread::Builder::new().spawn_scoped(scope, || {
+            let result = producer();
+            (result, storage::take_timings())
+        })?;
+        let opened = (|| -> Result<Session> {
+            let timing = std::time::Instant::now();
+            let mut session = Session::open(dir)?;
+            storage::trace_timing("session_open", timing);
+            let previous_length = session
+                .state
+                .conversations
+                .get(conversation_id)
+                .and_then(|c| c.last_transcript_bytes);
+            if length.is_some() && length != previous_length {
+                let timing = std::time::Instant::now();
+                session.prepared = storage::PreparedFiles::prepare(dir)?;
+                storage::trace_timing("prepare", timing);
+            }
+            Ok(session)
+        })();
+        // Explicitly join even if opening/preparing the session failed, so a
+        // producer panic is converted into an error rather than escaping scope.
+        let (turns, timings) = source
+            .join()
+            .map_err(|_| anyhow::anyhow!("transcript reader failed"))?;
+        storage::extend_timings(timings);
+        let turns = turns?;
+        apply_turns(
+            dir,
+            &turns,
+            config,
+            Some(transcript_path),
+            opened?,
+            Some((conversation_id, length)),
+        )
+    })
+}
+fn apply_turns(
+    dir: &Path,
+    turns: &[TurnInput],
+    config: &Config,
+    transcript_path: Option<&Path>,
+    mut session: Session,
+    source_hint: Option<(&str, Option<u64>)>,
+) -> Result<SyncReport> {
     let timing = std::time::Instant::now();
     let mut report = SyncReport::default();
     for t in turns {
@@ -389,6 +454,13 @@ pub fn sync_turns(
         report.added += 1;
     }
     report.nodes = session.state.nodes.len();
+    if report.added > 0 {
+        if let Some((cid, length)) = source_hint {
+            if let Some(c) = session.state.conversations.get_mut(cid) {
+                c.last_transcript_bytes = length;
+            }
+        }
+    }
     storage::trace_timing("turns", timing);
     session.save(vec![], false)?;
     for message in &report.warnings {

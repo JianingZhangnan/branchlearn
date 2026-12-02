@@ -204,40 +204,108 @@ fn verify_case_targets(dir: &Path, j: &Journal) -> Result<()> {
     Ok(())
 }
 type Staged = Vec<(PathBuf, tempfile::NamedTempFile)>;
+/// Empty same-directory files may be prepared while a transcript is being read.
+/// They carry no transaction data until staging and follow the same flush barrier.
+#[derive(Default)]
+pub(crate) struct PreparedFiles {
+    root: Vec<tempfile::NamedTempFile>,
+    metadata: Vec<tempfile::NamedTempFile>,
+}
+impl PreparedFiles {
+    pub(crate) fn prepare(dir: &Path) -> Result<Self> {
+        let mut files = Self::default();
+        for _ in 0..2 {
+            files.root.push(new_temp(dir)?);
+            files.metadata.push(new_temp(&dir.join(".branchlearn"))?);
+        }
+        Ok(files)
+    }
+    fn take(&mut self, dir: &Path, parent: &Path) -> Result<tempfile::NamedTempFile> {
+        let prepared = if parent == dir {
+            self.root.pop()
+        } else if parent == dir.join(".branchlearn") {
+            self.metadata.pop()
+        } else {
+            None
+        };
+        match prepared {
+            Some(file) => Ok(file),
+            None => new_temp(parent),
+        }
+    }
+}
+fn new_temp(parent: &Path) -> Result<tempfile::NamedTempFile> {
+    fs::create_dir_all(parent)?;
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(".tmp.");
+    // Normal attributes are flushed together with the contents, avoiding a
+    // post-flush TEMPORARY -> NORMAL attribute mutation during publication.
+    #[cfg(windows)]
+    let temp = builder.make_in(parent, |path| {
+        OpenOptions::new()
+            .create_new(true)
+            .read(true)
+            .write(true)
+            .open(path)
+    })?;
+    #[cfg(not(windows))]
+    let temp = builder.tempfile_in(parent)?;
+    Ok(temp)
+}
+fn persist_transaction_temp(temp: tempfile::NamedTempFile, target: &Path) -> Result<()> {
+    #[cfg(windows)]
+    {
+        // Only files from new_temp enter a transaction. They already have normal
+        // attributes: std::fs::rename uses the same replacing MoveFileExW as
+        // tempfile::persist, without its redundant SetFileAttributesW call.
+        let (_file, mut path) = temp.into_parts();
+        fs::rename(&path, target)?;
+        path.disable_cleanup(true);
+    }
+    #[cfg(not(windows))]
+    temp.persist(target).map_err(|e| e.error)?;
+    Ok(())
+}
 fn stage_writes(dir: &Path, writes: &BTreeMap<String, String>) -> Result<Staged> {
+    stage_prepared(dir, writes, &mut PreparedFiles::default())
+}
+fn stage_prepared(
+    dir: &Path,
+    writes: &BTreeMap<String, String>,
+    prepared: &mut PreparedFiles,
+) -> Result<Staged> {
     let mut staged = Vec::new();
     for (name, text) in writes {
         let target = relative_target(dir, name)?;
         let parent = target.parent().context("transaction target parent")?;
-        fs::create_dir_all(parent)?;
-        let mut temp = tempfile::Builder::new()
-            .prefix(".tmp.")
-            .tempfile_in(parent)?;
+        let mut temp = prepared.take(dir, parent)?;
         temp.write_all(text.as_bytes())?;
         staged.push((target, temp));
     }
     Ok(staged)
 }
 fn flush_staged(staged: &Staged) -> Result<()> {
-    // At most four threads even during a large offline import.
-    let chunk = staged.len().div_ceil(4).max(1);
+    // Four flush lanes, including the calling thread. Every file still gets its
+    // own sync_all; all lanes finish before the journal can be published.
+    let lanes = staged.len().clamp(1, 4);
     thread::scope(|scope| -> Result<()> {
-        let handles: Vec<_> = staged
-            .chunks(chunk)
-            .map(|batch| {
-                scope.spawn(move || -> std::io::Result<()> {
-                    for (_, temp) in batch {
-                        temp.as_file().sync_all()?;
-                    }
-                    Ok(())
-                })
-            })
-            .collect();
+        let flush_lane = |lane| -> std::io::Result<()> {
+            for (_, temp) in staged.iter().skip(lane).step_by(lanes) {
+                temp.as_file().sync_all()?;
+            }
+            Ok(())
+        };
+        let mut handles = Vec::new();
+        for lane in 1..lanes {
+            handles.push(thread::Builder::new().spawn_scoped(scope, move || flush_lane(lane))?);
+        }
+        let caller_result = flush_lane(0);
         for handle in handles {
             handle
                 .join()
                 .map_err(|_| anyhow::anyhow!("file flush worker failed"))??;
         }
+        caller_result?;
         Ok(())
     })
 }
@@ -249,7 +317,7 @@ fn publish_staged(dir: &Path, mut staged: Staged, j: &Journal) -> Result<()> {
         if target.ends_with(".branchlearn/state.json") {
             verify_case_targets(dir, j)?;
         }
-        temp.persist(&target).map_err(|e| e.error)?;
+        persist_transaction_temp(temp, &target)?;
     }
     verify_case_targets(dir, j)?;
     #[cfg(unix)]
@@ -288,6 +356,15 @@ pub fn commit_with_renames(
     removes: Vec<String>,
     renames: Vec<CaseRename>,
 ) -> Result<()> {
+    commit_prepared(dir, writes, removes, renames, PreparedFiles::default())
+}
+pub(crate) fn commit_prepared(
+    dir: &Path,
+    writes: BTreeMap<String, String>,
+    removes: Vec<String>,
+    renames: Vec<CaseRename>,
+    mut prepared: PreparedFiles,
+) -> Result<()> {
     let timing = Instant::now();
     let j = Journal {
         writes,
@@ -295,12 +372,9 @@ pub fn commit_with_renames(
         renames,
     };
     validate_journal(dir, &j)?;
-    let mut staged = stage_writes(dir, &j.writes)?;
+    let mut staged = stage_prepared(dir, &j.writes, &mut prepared)?;
     let journal_path = dir.join(".branchlearn/transaction.json");
-    fs::create_dir_all(journal_path.parent().unwrap())?;
-    let mut journal = tempfile::Builder::new()
-        .prefix(".tmp.")
-        .tempfile_in(journal_path.parent().unwrap())?;
+    let mut journal = prepared.take(dir, journal_path.parent().unwrap())?;
     journal.write_all(&serde_json::to_vec(&j)?)?;
     staged.push((journal_path.clone(), journal));
     trace_timing("stage", timing);
@@ -311,7 +385,7 @@ pub fn commit_with_renames(
     trace_timing("flush", timing);
     let timing = Instant::now();
     let (_, journal) = staged.pop().unwrap();
-    journal.persist(&journal_path).map_err(|e| e.error)?;
+    persist_transaction_temp(journal, &journal_path)?;
     #[cfg(unix)]
     File::open(journal_path.parent().unwrap())?.sync_all()?;
     let result = publish_staged(dir, staged, &j);
@@ -330,9 +404,15 @@ pub fn trace_duration(label: &str, duration: Duration) {
     }
 }
 thread_local! {static TIMINGS:std::cell::RefCell<Vec<(String,f64)>>=const {std::cell::RefCell::new(Vec::new())};}
+pub(crate) fn take_timings() -> Vec<(String, f64)> {
+    TIMINGS.with(|v| std::mem::take(&mut *v.borrow_mut()))
+}
+pub(crate) fn extend_timings(values: Vec<(String, f64)>) {
+    TIMINGS.with(|v| v.borrow_mut().extend(values));
+}
 pub fn flush_timing() {
     if std::env::var_os("BRANCHLEARN_TRACE_TIMING").is_some() {
-        let values = TIMINGS.with(|v| std::mem::take(&mut *v.borrow_mut()));
+        let values = take_timings();
         if let Ok(json) = serde_json::to_string(&values) {
             log(&crate::config::app_home(), &format!("timing {json}"));
         }

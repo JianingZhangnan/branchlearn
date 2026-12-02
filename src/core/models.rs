@@ -84,6 +84,8 @@ pub struct ConversationState {
     pub parent_conversation_id: Option<String>,
     pub transcript_path: String,
     pub processed_user_steps: Vec<u64>,
+    // Allocation hint only: every Hook still parses the transcript in full.
+    pub last_transcript_bytes: Option<u64>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]

@@ -54,23 +54,26 @@ pub fn handle(input: &HookInput, config: &Config) -> Result<()> {
             "warning: full transcript unavailable; compact fallback",
         );
     }
-    let timing = std::time::Instant::now();
-    let mut turns = super::transcript::parse_transcript(
-        &path,
-        &input.conversation_id,
-        &config.answer_capture_mode,
-    )?;
-    storage::trace_timing("parse", timing);
-    for t in &mut turns {
-        if t.model.is_empty() {
-            t.model = input.model_name.clone();
-        }
-    }
-    engine::sync_turns(
+    engine::sync_produced_turns(
         &dir,
-        &turns,
         config,
-        Some(&super::transcript::preferred_transcript(&path)),
+        &super::transcript::preferred_transcript(&path),
+        &input.conversation_id,
+        || {
+            let timing = std::time::Instant::now();
+            let mut turns = super::transcript::parse_transcript(
+                &path,
+                &input.conversation_id,
+                &config.answer_capture_mode,
+            )?;
+            storage::trace_timing("parse", timing);
+            for t in &mut turns {
+                if t.model.is_empty() {
+                    t.model = input.model_name.clone();
+                }
+            }
+            Ok(turns)
+        },
     )?;
     Ok(())
 }

@@ -135,7 +135,8 @@ export class BranchTreeService {
       timer: null,
       rebuilding: false,
     };
-    const changed = () => {
+    const changed = (_event, name) => {
+      if (name?.toString().startsWith(".tmp.")) return;
       clearTimeout(s.timer);
       s.timer = setTimeout(() => {
         s.revision++;
