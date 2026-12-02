@@ -15,6 +15,7 @@ import time
 import unittest
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+from urllib.parse import unquote, urlsplit
 
 from fixtures import CID, ROOT_TEXT, dag, turn
 from test_cli_contract import CliContract
@@ -113,6 +114,17 @@ class SidecarHttp(CliContract):
             status, body, _ = self.request('/api/branch/rename', {'conversationId': CID, 'nodeId': '1', 'title': title})
             self.assertEqual(status, 400, body)
             self.assertEqual(self.note('1').read_bytes(), before)
+
+    def test_obsidian_uri_preserves_spaces_in_renamed_note(self):
+        self.import_(turn(0, 'synthetic question', ROOT_TEXT))
+        self.run_cli('rename', self.out, '1', '中文 title')
+        status, body, _ = self.request('/api/branch/node', {'conversationId': CID, 'nodeId': '1'})
+        self.assertEqual(status, 200, body)
+        uri = json.loads(body)['obsidianUri']
+        raw = dict(pair.split('=', 1) for pair in urlsplit(uri).query.split('&'))
+        # Obsidian's actual URI handler decodes percent escapes, but treats '+'
+        # as a literal filename character. Verified in the real installed app.
+        self.assertEqual(unquote(raw['file']), 'topic/1 中文 title.md')
 
     def test_static_resources_have_correct_mime_and_loadable_payloads(self):
         for route, mime in [('/', 'text/html'), ('/app.js', 'application/javascript'),
