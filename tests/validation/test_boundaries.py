@@ -233,6 +233,28 @@ class BoundaryContract(CliContract):
         self.assertEqual(self.note('1').stem, '1 Topic')
         self.assertIn('[[1 Topic', (self.out / '_index.md').read_text(encoding='utf-8'))
 
+    def test_rename_preserves_literal_code_and_math_links(self):
+        protected = ['`[[1]]`', '``code ` [[1]]``',
+                     '```text\n[[1]]\n```', '$x+[[1]]$', '$$y+[[1]]$$']
+        raw = '\n\n'.join(protected) + '\n\nActual link [[1|source]].'
+        self.import_(turn(0, 'source', ROOT_TEXT) + turn(2, 'literal examples', raw))
+        self.run_cli('rename', self.out, '1', 'Renamed')
+        rewritten = self.text('2')
+        for literal in protected:
+            self.assertIn(literal, rewritten)
+        self.assertIn('Actual link [[1 Renamed|source]].', rewritten)
+
+    def test_rename_rejects_separately_listed_hardlink_without_data_loss(self):
+        self.import_(turn(0, 'source', ROOT_TEXT))
+        original = self.note('1')
+        alias = self.out / '1 occupied.md'
+        os.link(original, alias)
+        before = original.read_bytes()
+        result = self.run_cli('rename', self.out, '1', 'occupied', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(original.read_bytes(), before)
+        self.assertEqual(alias.read_bytes(), before)
+
     def test_recovery_journal_rejects_parent_directory_write(self):
         self.import_(turn(0, 'start', ROOT_TEXT))
         outside = self.out.parent / 'outside.md'
