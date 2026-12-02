@@ -156,35 +156,63 @@ fn escaped(bytes: &[u8], i: usize) -> bool {
     }
     n % 2 == 1
 }
-/// Protect math source verbatim; fenced and inline code do not introduce math delimiters.
-pub fn math_ranges(text: &str) -> Vec<Range<usize>> {
+pub fn code_ranges(text: &str) -> Vec<Range<usize>> {
     let mut ignored = vec![];
+    let mut offsets = vec![0];
+    for line in text.split_inclusive('\n') {
+        offsets.push(offsets.last().unwrap() + line.len());
+    }
     for b in split_blocks(text) {
         if b.kind == BlockKind::FencedCode {
-            let start = text
-                .split_inclusive('\n')
-                .take(b.start_line)
-                .map(str::len)
-                .sum();
+            let start = offsets[b.start_line];
             ignored.push(start..start + b.raw_text.len());
         }
     }
+    let fences = ignored.clone();
     let bytes = text.as_bytes();
-    let mut ranges = vec![];
     let mut i = 0;
     while i < bytes.len() {
-        if let Some(r) = ignored.iter().find(|r| r.contains(&i)) {
+        if let Some(r) = fences.iter().find(|r| r.contains(&i)) {
             i = r.end;
             continue;
         }
         if bytes[i] == b'`' && !escaped(bytes, i) {
             let n = bytes[i..].iter().take_while(|c| **c == b'`').count();
             let marker = "`".repeat(n);
-            if let Some(end) = text[i + n..].find(&marker) {
-                i += n + end + n;
-                continue;
+            let mut search = i + n;
+            let mut closed = None;
+            while let Some(next) = text[search..].find(&marker) {
+                let next = search + next;
+                if bytes.get(next.wrapping_sub(1)) != Some(&b'`')
+                    && bytes.get(next + n) != Some(&b'`')
+                {
+                    closed = Some(next + n);
+                    break;
+                }
+                search = next + n;
             }
-            i += n;
+            if let Some(end) = closed {
+                ignored.push(i..end);
+                i = end;
+            } else {
+                i += n;
+            }
+        } else {
+            i += text[i..].chars().next().unwrap().len_utf8();
+        }
+    }
+    ignored.sort_by_key(|r| r.start);
+    ignored
+}
+/// Protect math source verbatim; fenced and inline code do not introduce math delimiters.
+pub fn math_ranges(text: &str) -> Vec<Range<usize>> {
+    let ignored = code_ranges(text);
+    let bytes = text.as_bytes();
+    let mut ranges = vec![];
+    let mut i = 0;
+    while i < bytes.len() {
+        if let Some(r) = ignored.iter().find(|r| r.contains(&i)) {
+            i = r.end;
             continue;
         }
         let (open, close) = if bytes[i] == b'$' && !escaped(bytes, i) {

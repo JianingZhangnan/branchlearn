@@ -100,16 +100,10 @@ fn transcript_for(cid: &str) -> PathBuf {
     config::agy_home()
         .join("brain")
         .join(cid)
-        .join(".system_generated/logs/transcript_full.jsonl")
+        .join(".system_generated/logs/transcript.jsonl")
 }
 fn obsidian_uri(c: &Config, dir: &Path, file: &Path) -> String {
-    let vault = if !c.vault_root.is_empty()
-        && config::path_under(file, &config::expand_path(&c.vault_root))
-    {
-        config::expand_path(&c.vault_root)
-    } else {
-        config::lexical_path(dir)
-    };
+    let vault = config::vault_for(dir, &c.vault_root);
     let full = config::lexical_path(file);
     let rel = full
         .strip_prefix(&vault)
@@ -238,7 +232,11 @@ fn run(cli: Cli) -> Result<()> {
                 config::expand_path(&c.vault_root).join(&c.default_subdir)
             }
             .join(conversation_id.chars().take(8).collect::<String>());
-            json!({"bound":target.is_some(),"sessionDir":target,"suggestedDir":suggested,"vaultRoot":c.vault_root,"configPath":config_path})
+            let vault = target
+                .as_ref()
+                .map(|p| config::vault_for(p, &c.vault_root))
+                .or_else(|| (!c.vault_root.is_empty()).then(|| config::expand_path(&c.vault_root)));
+            json!({"bound":target.is_some(),"sessionDir":target,"suggestedDir":suggested,"vaultRoot":vault,"configPath":config_path})
         }
         Command::Open {
             session_dir,

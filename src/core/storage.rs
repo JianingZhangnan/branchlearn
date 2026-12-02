@@ -1,7 +1,7 @@
 use super::{
-    blocks::{math_ranges, split_blocks, verify_math_integrity},
+    blocks::{code_ranges, math_ranges, verify_math_integrity},
     injector::safe_summary,
-    models::{BlockKind, NodeMeta, QuoteMatch, State, TurnInput},
+    models::{NodeMeta, QuoteMatch, State, TurnInput},
     tree,
 };
 use crate::Result;
@@ -305,16 +305,7 @@ pub fn rewrite_links(doc: &str, old: &str, new: &str) -> Result<String> {
         return Ok(doc.into());
     }
     let mut protected = math_ranges(doc);
-    for b in split_blocks(doc) {
-        if b.kind == BlockKind::FencedCode {
-            let start = doc
-                .split_inclusive('\n')
-                .take(b.start_line)
-                .map(str::len)
-                .sum();
-            protected.push(start..start + b.raw_text.len());
-        }
-    }
+    protected.extend(code_ranges(doc));
     let re = regex::Regex::new(r"\[\[([^\]|#]+)([^\]]*)\]\]").unwrap();
     let mut out = String::new();
     let mut pos = 0;
@@ -370,10 +361,10 @@ pub fn render_index(state: &State, files: &BTreeMap<String, PathBuf>) -> String 
     for n in &nodes {
         let label = stem(&files[&n.node_id])
             .replace('&', "&amp;")
+            .replace('#', "&#35;")
             .replace('"', "&quot;")
             .replace('[', "&#91;")
             .replace(']', "&#93;")
-            .replace('#', "&#35;")
             .replace(['\r', '\n'], " ");
         out.push_str(&format!(
             "  n{}[\"{}\"]\n",

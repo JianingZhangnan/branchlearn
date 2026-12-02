@@ -123,28 +123,6 @@ pub fn match_quote(q: &QuoteInput, candidates: &[MatchCandidate], threshold: f32
     if skeleton.chars().count() < 4 && !raw.chars().any(|c| c.is_alphanumeric()) {
         return fallback;
     }
-    if let Some(evidence) = clipboard_evidence(raw) {
-        for (id, all) in &prepared {
-            let blocks: Vec<_> = all
-                .iter()
-                .filter(|b| b.kind != BlockKind::BranchAnchor)
-                .collect();
-            for n in 1..=5 {
-                for window in blocks.windows(n) {
-                    let source = normalize_skeleton(
-                        &window
-                            .iter()
-                            .map(|b| b.raw_text.as_str())
-                            .collect::<Vec<_>>()
-                            .join("\n"),
-                    );
-                    if evidence.iter().all(|piece| source.contains(piece)) {
-                        return hit(q, id, window[n - 1], 0.94);
-                    }
-                }
-            }
-        }
-    }
     if skeleton.chars().count() < 4 {
         let mut exact = None;
         for (id, blocks) in &prepared {
@@ -224,6 +202,28 @@ pub fn match_quote(q: &QuoteInput, candidates: &[MatchCandidate], threshold: f32
     }
     if skeleton.chars().count() < 4 {
         return fallback;
+    }
+    if let Some(evidence) = clipboard_evidence(raw) {
+        for (id, all) in &prepared {
+            let blocks: Vec<_> = all
+                .iter()
+                .filter(|b| b.kind != BlockKind::BranchAnchor)
+                .collect();
+            for n in 1..=5 {
+                for window in blocks.windows(n) {
+                    let source = normalize_skeleton(
+                        &window
+                            .iter()
+                            .map(|b| b.raw_text.as_str())
+                            .collect::<Vec<_>>()
+                            .join("\n"),
+                    );
+                    if evidence.iter().all(|piece| source.contains(piece)) {
+                        return hit(q, id, window[n - 1], 0.94);
+                    }
+                }
+            }
+        }
     }
     let qgrams = grams(&skeleton);
     let mut best = fallback;

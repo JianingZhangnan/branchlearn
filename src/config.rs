@@ -87,6 +87,20 @@ pub fn path_under(path: &Path, parent: &Path) -> bool {
     let (p, b) = (normalized(path), normalized(parent));
     p == b || p.starts_with(&(b + "/"))
 }
+pub fn vault_for(session: &Path, configured: &str) -> PathBuf {
+    let session = lexical_path(session);
+    if !configured.is_empty() {
+        let root = expand_path(configured);
+        if path_under(&session, &root) {
+            return root;
+        }
+    }
+    session
+        .ancestors()
+        .find(|p| p.join(".obsidian").is_dir())
+        .unwrap_or(&session)
+        .to_path_buf()
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
