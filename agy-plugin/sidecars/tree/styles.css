@@ -51,6 +51,11 @@ h3 {
   letter-spacing: 0.2em;
   color: var(--bl-accent);
 }
+.ui-version {
+  color: var(--bl-muted);
+  font-size: 10px;
+  margin-left: 8px;
+}
 .pill {
   display: inline-block;
   border: 1px solid var(--bl-line);

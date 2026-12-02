@@ -117,7 +117,8 @@ fn obsidian_uri(c: &Config, dir: &Path, file: &Path) -> String {
             &vault.file_name().unwrap_or_default().to_string_lossy(),
         )
         .append_pair("file", &rel);
-    uri.to_string()
+    // Obsidian decodes URI components; spaces must use %20 rather than form '+' .
+    uri.to_string().replace('+', "%20")
 }
 fn run(cli: Cli) -> Result<()> {
     if let Some(path) = cli.config {
@@ -246,39 +247,11 @@ fn run(cli: Cli) -> Result<()> {
             let file = branchlearn::core::tree::resolve_node_file(&session_dir, &node_id)
                 .context("node file not found")?;
             let uri = obsidian_uri(&c, &session_dir, &file);
-            let mut command;
-            #[cfg(windows)]
-            {
-                command = std::process::Command::new("explorer.exe");
-                if mode == "reveal" {
-                    command.arg(format!("/select,{}", file.display()));
-                } else {
-                    command.arg(&uri);
-                }
+            if mode == "reveal" {
+                branchlearn::desktop::reveal_file(&file)?;
+            } else {
+                branchlearn::desktop::open_uri(&uri)?;
             }
-            #[cfg(target_os = "macos")]
-            {
-                command = std::process::Command::new("open");
-                if mode == "reveal" {
-                    command.arg("-R").arg(&file);
-                } else {
-                    command.arg(&uri);
-                }
-            }
-            #[cfg(all(unix, not(target_os = "macos")))]
-            {
-                command = std::process::Command::new("xdg-open");
-                if mode == "reveal" {
-                    command.arg(file.parent().unwrap());
-                } else {
-                    command.arg(&uri);
-                }
-            }
-            command
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn()?;
             json!({"opened":true,"obsidianUri":uri})
         }
     };

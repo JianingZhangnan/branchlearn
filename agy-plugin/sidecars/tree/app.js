@@ -8,6 +8,12 @@
   window.addEventListener("unhandledrejection", (e) =>
     error(e.reason instanceof Error ? e.reason : new Error(String(e.reason))),
   );
+  const uiVersion = document.querySelector(
+    'meta[name="branchlearn-ui-version"]',
+  )?.content;
+  if (!/^[a-f0-9]{16}$/.test(uiVersion || "")) {
+    throw new Error("界面资源版本未初始化，请重新打开对话树。");
+  }
   let conversation = "",
     workspaces = [],
     revision = null,
@@ -34,6 +40,15 @@
       }),
     });
     const result = await res.json();
+    if (
+      /^[a-f0-9]{16}$/.test(result.uiVersion || "") &&
+      result.uiVersion !== uiVersion
+    ) {
+      const target = new URL(location.href);
+      target.pathname = `/ui/${result.uiVersion}/`;
+      location.replace(target.href);
+      throw new Error("界面已更新，正在重新加载…");
+    }
     if (!res.ok || result.error)
       throw new Error(result.error || `请求失败 (${res.status})`);
     return result;

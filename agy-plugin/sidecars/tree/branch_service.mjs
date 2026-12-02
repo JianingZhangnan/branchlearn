@@ -290,7 +290,7 @@ export class BranchTreeService {
             .trim()
             .slice(0, 100000)
         : "",
-      obsidianUri: `obsidian://open?${params}`,
+      obsidianUri: `obsidian://open?${params.toString().replace(/\+/g, "%20")}`,
       userStep: n.user_step,
       assistantStep: n.assistant_step,
     };

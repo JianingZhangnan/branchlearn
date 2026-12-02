@@ -5,12 +5,51 @@ use crate::{
 };
 use anyhow::{bail, Context};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
 };
 include!(concat!(env!("OUT_DIR"), "/plugin_files.rs"));
+
+pub fn ui_payload_version(payload: &BTreeMap<String, Vec<u8>>) -> Result<String> {
+    let bytes = payload
+        .get("sidecars/tree/ui_assets.json")
+        .context("UI asset manifest missing")?;
+    let manifest: Value = serde_json::from_slice(bytes)?;
+    if manifest["format"] != 1 {
+        bail!("unsupported UI asset manifest");
+    }
+    let names = manifest["files"]
+        .as_array()
+        .context("UI asset list missing")?;
+    let mut hash = Sha256::new();
+    hash.update(b"branchlearn-ui-v1\0");
+    hash.update(bytes);
+    hash.update([0]);
+    let mut seen = std::collections::HashSet::new();
+    for value in names {
+        let name = value.as_str().context("invalid UI asset name")?;
+        if name.is_empty()
+            || [".", ".."].contains(&name)
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+            || !seen.insert(name)
+        {
+            bail!("invalid UI asset name");
+        }
+        let file = payload
+            .get(&format!("sidecars/tree/{name}"))
+            .context("UI asset missing")?;
+        hash.update(name.as_bytes());
+        hash.update([0]);
+        hash.update(file);
+        hash.update([0]);
+    }
+    Ok(format!("{:x}", hash.finalize())[..16].into())
+}
 
 fn read_payload(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
     fn visit(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) -> Result<()> {
@@ -139,7 +178,7 @@ pub fn install(plugin_dir: &Path, hooks_file: &Path, source: Option<&Path>) -> R
     };
     hooks["branchlearn"] =
         json!({"enabled":true,"Stop":[{"type":"command","command":command,"timeout":10}]});
-    let payload = if let Some(source) = source {
+    let mut payload = if let Some(source) = source {
         read_payload(source)?
     } else {
         PLUGIN_FILES
@@ -162,6 +201,20 @@ pub fn install(plugin_dir: &Path, hooks_file: &Path, source: Option<&Path>) -> R
     if manifest["name"] != "conversation-tree" {
         bail!("plugin payload must replace conversation-tree");
     }
+    let ui_version = ui_payload_version(&payload)?;
+    let view_path = format!("/ui/{ui_version}/");
+    let mut sidecar: Value = serde_json::from_slice(&payload["sidecars/tree/sidecar.json"])?;
+    let views = sidecar["ui_config"]["views"]
+        .as_array_mut()
+        .context("sidecar UI views missing")?;
+    if views.len() != 1 || !views[0].is_object() {
+        bail!("conversation-tree must expose one UI view");
+    }
+    views[0]["path"] = json!(view_path);
+    payload.insert(
+        "sidecars/tree/sidecar.json".into(),
+        serde_json::to_vec_pretty(&sidecar)?,
+    );
     let previous = read_payload(plugin_dir)?;
     let result = (|| -> Result<()> {
         apply_payload(plugin_dir, &payload, &previous)?;
@@ -175,7 +228,9 @@ pub fn install(plugin_dir: &Path, hooks_file: &Path, source: Option<&Path>) -> R
             .context("plugin installation rollback failed")?;
         return Err(error);
     }
-    Ok(json!({"installed":true,"pluginDir":plugin_dir,"hooksFile":hooks_file}))
+    Ok(
+        json!({"installed":true,"pluginDir":plugin_dir,"hooksFile":hooks_file,"uiVersion":ui_version,"viewPath":view_path}),
+    )
 }
 pub fn doctor(cwd: &Path, plugin_dir: &Path, hooks_file: &Path) -> Result<Value> {
     let (c, path) = config::load_config(cwd)?;
@@ -196,6 +251,17 @@ pub fn doctor(cwd: &Path, plugin_dir: &Path, hooks_file: &Path) -> Result<Value>
     let files_ok = PLUGIN_FILES
         .iter()
         .all(|(name, _)| plugin_dir.join(name).is_file());
+    let installed_ui_version = read_payload(plugin_dir)
+        .ok()
+        .and_then(|p| ui_payload_version(&p).ok());
+    let installed_sidecar: Value = fs::read(plugin_dir.join("sidecars/tree/sidecar.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or(Value::Null);
+    let ui_view_path = installed_sidecar["ui_config"]["views"][0]["path"].as_str();
+    let versioned_assets = installed_ui_version
+        .as_ref()
+        .is_some_and(|v| ui_view_path == Some(format!("/ui/{v}/").as_str()));
     let vault_writable = if c.vault_root.is_empty() {
         None
     } else {
@@ -223,8 +289,9 @@ pub fn doctor(cwd: &Path, plugin_dir: &Path, hooks_file: &Path) -> Result<Value>
         && plugins.len() == 1
         && plugins[0] == plugin_dir
         && files_ok
+        && versioned_assets
         && vault_writable != Some(false);
     Ok(
-        json!({"ok":ok,"binary":std::env::current_exe()?,"config":path,"configExists":path.exists(),"vaultWritable":vault_writable,"hookConfigured":hook_ok,"pluginComplete":files_ok,"treePlugins":plugins,"recentLog":recent_log}),
+        json!({"ok":ok,"binary":std::env::current_exe()?,"config":path,"configExists":path.exists(),"vaultWritable":vault_writable,"hookConfigured":hook_ok,"pluginComplete":files_ok,"treePlugins":plugins,"recentLog":recent_log,"installedUiVersion":installed_ui_version,"uiViewPath":ui_view_path,"versionedAssets":versioned_assets}),
     )
 }

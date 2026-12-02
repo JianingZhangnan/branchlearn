@@ -113,6 +113,7 @@ dependencies = [
  "tempfile",
  "unicode-normalization",
  "url",
+ "windows-sys",
 ]
 
 [[package]]
