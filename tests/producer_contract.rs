@@ -1,7 +1,8 @@
 //! Independent public-API error-boundary contracts for concurrent preparation.
 use branchlearn::{
+    adapter::transcript,
     config::Config,
-    core::{engine, models::TurnInput},
+    core::{engine, models::TurnInput, storage},
 };
 use std::{
     fs,
@@ -101,4 +102,51 @@ fn producer_panic_and_session_open_failure_return_error_without_unwinding() {
     assert!(result.is_ok());
     assert!(result.unwrap().is_err());
     assert_eq!(fs::read_to_string(&dir).unwrap(), "USER OWNED FILE");
+}
+
+#[test]
+fn direct_commit_establishes_fresh_and_nested_parents() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("new-topic");
+    let writes = [
+        ("1.md", "root note"),
+        ("nested/first.md", "first nested note"),
+        ("nested/second.md", "second nested note"),
+        ("other/deep/third.md", "different parent"),
+        (".branchlearn/state.json", "{}"),
+    ];
+    storage::commit(
+        &dir,
+        writes
+            .iter()
+            .map(|(p, s)| (p.to_string(), s.to_string()))
+            .collect(),
+        vec![],
+    )
+    .unwrap();
+    for (path, expected) in writes {
+        assert_eq!(fs::read_to_string(dir.join(path)).unwrap(), expected);
+    }
+    assert!(!dir.join(".branchlearn/transaction.json").exists());
+    assert_no_prepared_files(&dir);
+}
+
+#[test]
+fn public_parser_keeps_full_first_selection() {
+    let tmp = tempfile::tempdir().unwrap();
+    let compact = tmp.path().join("transcript.jsonl");
+    let full = tmp.path().join("transcript_full.jsonl");
+    let records = |answer: &str| {
+        format!(
+            "{}\n{}\n",
+            serde_json::json!({"step_index":0,"type":"USER_INPUT","source":"USER_EXPLICIT","status":"DONE","content":"<USER_REQUEST>Fixture question</USER_REQUEST>"}),
+            serde_json::json!({"step_index":1,"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","content":answer})
+        )
+    };
+    fs::write(&compact, records("TRUNCATED")).unwrap();
+    fs::write(&full, records("Complete answer with $x^2$.")).unwrap();
+    let turns =
+        transcript::parse_transcript(&compact, "synthetic-public-parser", "final_only").unwrap();
+    assert_eq!(turns.len(), 1);
+    assert_eq!(turns[0].answer_markdown, "Complete answer with $x^2$.");
 }

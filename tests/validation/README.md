@@ -19,6 +19,8 @@ cargo test --locked --test producer_contract
 
 They verify reader errors/panics, simultaneous session-open failure, preservation
 of committed notes, temporary-file cleanup and lock release for the next writer.
+They also check fresh/nested directory creation through public commit and full-first
+source selection through the public parser.
 Run these against the same source head as the CLI build. The independent CI entry
 runs both native API and CLI contracts.
 
@@ -45,6 +47,11 @@ review and make the audit fail; their answers and media are all checked. The aud
 does not certify quote placement: manually inspect every source
 edge and formula anchor. Timing reports separate successful new turns from no-op
 Hooks and include native process startup; uncontrolled OS caches are disclosed.
+Use `--temp-parent PRIVATE_DIRECTORY` for a separate storage-location comparison.
+The workload, process timing, durable writes, count and 15ms threshold stay identical.
+Retain both system-TEMP and alternate-location reports; reports include exact fixture
+paths, UTC bounds and every raw timing. Location differences are environmental
+observations and do not establish a code improvement.
 
 The optional `test_sidecar_http.py` suite starts the real installed AGY SDK in an
 isolated process with a synthetic token. Set `BRANCHLEARN_SDK_REGISTER` to the
