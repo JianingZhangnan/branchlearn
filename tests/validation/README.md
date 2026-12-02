@@ -32,3 +32,10 @@ checks completed turn counts and exact attachment hashes, and reports missing so
 media separately. It does not certify quote placement: manually inspect every source
 edge and formula anchor. Timing reports separate successful new turns from no-op
 Hooks and include native process startup; uncontrolled OS caches are disclosed.
+
+The optional `test_sidecar_http.py` suite starts the real installed AGY SDK in an
+isolated process with a synthetic token. Set `BRANCHLEARN_SDK_REGISTER` to the
+installed `sidecar_sdk/register_loader.js` and `BRANCHLEARN_PLUGIN_DIR` to the
+checkout's `agy-plugin`. Without the SDK, these tests explicitly skip in CI; they
+must run locally for acceptance. Static HTTP 200 responses do not establish that
+the actual AGY `plugin://` renderer executes its scripts or displays its controls.

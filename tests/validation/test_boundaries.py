@@ -1,6 +1,8 @@
 """Additional fault, routing and Markdown boundary contracts."""
 import json
+import os
 from pathlib import Path
+import time
 
 from fixtures import CID, ROOT_TEXT, answer, turn, user
 from test_cli_contract import CliContract
@@ -118,8 +120,114 @@ class BoundaryContract(CliContract):
         self.assertIn('branchlearn', merged)
         self.assertTrue((plugin / 'plugin.json').is_file())
 
+    def test_install_default_paths_in_isolated_home(self):
+        self.run_cli('install')
+        hooks = self.home / '.gemini/config/hooks.json'
+        self.assertTrue(hooks.is_file())
+        self.assertTrue((self.home / '.gemini/config/plugins/conversation-tree/plugin.json').is_file())
+
+    def test_lock_contention_is_bounded_and_retryable(self):
+        entries = turn(0, 'Aster', ROOT_TEXT)
+        self.import_(entries)
+        self.write(entries + turn(2, 'Birch', 'new answer'))
+        lock = self.out / '.branchlearn/lock'
+        with lock.open('a+b') as f:
+            if os.name == 'nt':
+                import msvcrt
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            start = time.monotonic()
+            try:
+                self.hook()
+                self.assertLess(time.monotonic() - start, 3.5)
+                self.assertEqual(len(self.state()['nodes']), 1)
+            finally:
+                f.seek(0)
+                if os.name == 'nt':
+                    msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    fcntl.flock(f, fcntl.LOCK_UN)
+        self.hook()
+        self.assertEqual(len(self.state()['nodes']), 2)
+
+    def test_config_env_over_workspace_over_global(self):
+        self.write(turn(0, 'Aster', ROOT_TEXT))
+        local = self.root / '.branchlearn.json'
+        data = json.loads(self.config.read_text(encoding='utf-8'))
+        data['conversation_bindings'][CID] = 'local-topic'
+        local.write_text(json.dumps(data), encoding='utf-8')
+        global_config = self.home / '.branchlearn/config.json'
+        global_config.parent.mkdir(parents=True, exist_ok=True)
+        data['conversation_bindings'][CID] = 'global-topic'
+        global_config.write_text(json.dumps(data), encoding='utf-8')
+        self.hook()
+        self.assertTrue(self.out.is_dir())
+        self.assertFalse((self.vault / 'local-topic').exists())
+        del self.env['BRANCHLEARN_CONFIG']
+        self.hook()
+        self.assertTrue((self.vault / 'local-topic').is_dir())
+        local.unlink()
+        self.hook()
+        self.assertTrue((self.vault / 'global-topic').is_dir())
+
+    def test_config_path_environment_expansion(self):
+        self.env['BRANCHLEARN_TEST_VAULT'] = str(self.vault)
+        self.configure(vault_root='${BRANCHLEARN_TEST_VAULT}')
+        self.write(turn(0, 'Aster', ROOT_TEXT))
+        self.hook()
+        self.assertEqual(len(self.state()['nodes']), 1)
+
+    def test_inline_anchor_layout_preserves_math(self):
+        self.configure(display_anchor_layout='inline')
+        entries = turn(0, 'start', ROOT_TEXT)
+        for step in (2, 4, 6):
+            entries += turn(step, '@[Quote] explain', 'result ' + str(step), ['Aster group'])
+        self.import_(entries)
+        self.assertEqual(self.text('1').count('> ↳ '), 1)
+        self.assertIn(' · [[1.2', self.text('1'))
+        self.assertIn(' · [[1.3', self.text('1'))
+        self.assertIn('$$\\pi(s(g)s(h)) = gh = \\pi(s(gh))$$', self.text('1'))
+
+    def test_spec_vector_formula_quote(self):
+        raw = '$$\\|R(u)\\vec{x}\\|^2 = -\\det\\big((R(u)\\vec{x})\\cdot\\vec{\\sigma}\\big)$$'
+        self.import_(turn(0, 'start', raw) + turn(2, '@[Quote] explain', 'result', ['∥R(u)x∥2=−det((R(u)x)⋅σ)']))
+        self.assertEqual(self.state()['nodes']['1.1']['parent_ids'], ['1'])
+        self.assertIn(raw, self.text('1'))
+        self.assertIn('> ↳ ', self.text('1'), 'Spec 02 mandatory vector formula must match its block, not fall back')
+        self.assertLess(self.text('1').index(raw), self.text('1').index('> ↳ '))
+
+    def test_question_heading_cannot_become_source_answer(self):
+        question = 'A user quotes this heading:\n\n## Answer\n\nQuestion-only zebra sentinel.'
+        self.import_(turn(0, question, ROOT_TEXT) + turn(2, 'new root', 'Birch answer is unrelated.') +
+                     turn(4, '@[Quote] why', 'result', ['Question-only zebra sentinel.']))
+        self.assertEqual(self.state()['nodes']['2.1']['parent_ids'], ['2'])
+        self.assertIn('## Branches', self.text('2'))
+
+    def test_duplicate_disk_identity_rejects_without_overwriting_notes(self):
+        self.import_(turn(0, 'start', ROOT_TEXT))
+        original = self.note('1').read_bytes()
+        duplicate = self.out / '1 duplicate.md'
+        duplicate.write_text('USER-OWNED-DUPLICATE', encoding='utf-8')
+        result = self.run_cli('sync', self.out, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual((self.out / '1.md').read_bytes(), original)
+        self.assertEqual(duplicate.read_text(encoding='utf-8'), 'USER-OWNED-DUPLICATE')
+
+    def test_recovery_journal_rejects_parent_directory_write(self):
+        self.import_(turn(0, 'start', ROOT_TEXT))
+        outside = self.out.parent / 'outside.md'
+        journal = self.out / '.branchlearn/transaction.json'
+        journal.write_text(json.dumps({'writes': {'../outside.md': 'escape'}, 'removes': []}), encoding='utf-8')
+        self.hook()
+        self.assertFalse(outside.exists())
+        self.assertIn(ROOT_TEXT, self.text('1'))
+
 
 def load_tests(loader, standard_tests, pattern):
-    own = [name for name in BoundaryContract.__dict__ if name.startswith('test_')]
+    own = [name for name in loader.getTestCaseNames(BoundaryContract)
+           if name in BoundaryContract.__dict__]
     import unittest
     return unittest.TestSuite(BoundaryContract(name) for name in sorted(own))
