@@ -99,8 +99,18 @@ class DiagnosticHttp(SidecarHttp):
         _, body, _ = self.request('/api/branch/tree', {'conversationId': CID})
         self.assertEqual(json.loads(body)['diagnostics']['runId'], active['runId'])
         self.diagnostic('stop')
-        _, body, _ = self.request('/api/branch/tree', {'conversationId': CID})
-        self.assertNotIn('diagnostics', json.loads(body))
+        journal = self.out / '.branchlearn/transaction.json'
+        journal.write_text('{}', encoding='utf-8')
+        try:
+            # An in-flight writer selects the server's cached snapshot path.
+            _, body, _ = self.request('/api/branch/tree', {'conversationId': CID})
+            cached = json.loads(body)
+            self.assertNotIn('diagnostics', cached)
+            self.assertTrue(all('diagnosticVersion' not in node for node in cached['nodes']))
+            status, _ = self.diagnostic('start', nodeId='1')
+            self.assertEqual(status, 400, 'A cached observation from an old run cannot pin the new baseline')
+        finally:
+            journal.unlink()
 
     def test_invalid_ttl_and_expiry_cannot_accept_reports(self):
         self.import_(turn(0, 'fixture', ROOT_TEXT))
