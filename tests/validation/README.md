@@ -52,6 +52,10 @@ The workload, process timing, durable writes, count and 15ms threshold stay iden
 Retain both system-TEMP and alternate-location reports; reports include exact fixture
 paths, UTC bounds and every raw timing. Location differences are environmental
 observations and do not establish a code improvement.
+To compare mixed storage, use `--vault-parent PRIVATE_DIRECTORY`: only the synthetic
+vault/output moves, while transcript, config and isolated home stay in system TEMP
+(or `--temp-parent`). This models source/output on separate volumes without
+changing the real Vault or creating junctions.
 
 The optional `test_sidecar_http.py` suite starts the real installed AGY SDK in an
 isolated process with a synthetic token. Set `BRANCHLEARN_SDK_REGISTER` to the

@@ -1,5 +1,6 @@
 """Measure native release cold-process Hook wall time on invented records."""
 import argparse
+from contextlib import ExitStack
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -19,13 +20,16 @@ def summarize(samples):
                 p95_ms=ordered[min(len(ordered) - 1, int(len(ordered) * .95))], max_ms=max(samples))
 
 
-def benchmark(binary, count, temp_parent=None):
+def benchmark(binary, count, temp_parent=None, vault_parent=None):
     started_utc = datetime.now(timezone.utc).isoformat()
-    with tempfile.TemporaryDirectory(prefix='branchlearn-benchmark-', dir=temp_parent) as tmp:
+    with tempfile.TemporaryDirectory(prefix='branchlearn-benchmark-', dir=temp_parent) as tmp, ExitStack() as extra:
         root = Path(tmp)
         home = root / 'home'
         home.mkdir()
         vault = root / 'vault'
+        if vault_parent:
+            vault = Path(extra.enter_context(tempfile.TemporaryDirectory(
+                prefix='branchlearn-benchmark-output-', dir=vault_parent))) / 'vault'
         out = vault / 'topic'
         transcript = home / '.gemini/antigravity/brain' / CID / '.system_generated/logs/transcript_full.jsonl'
         transcript.parent.mkdir(parents=True)
@@ -63,6 +67,7 @@ def benchmark(binary, count, temp_parent=None):
                     storage=dict(system_temp=tempfile.gettempdir(), fixture_root=str(root.resolve()),
                                  transcript=str(transcript.resolve()), output=str(out.resolve()),
                                  explicit_temp_parent=str(temp_parent) if temp_parent else None,
+                                 explicit_vault_parent=str(vault_parent) if vault_parent else None,
                                  fixture_cleanup='Synthetic fixture removed after measurement; no cache purge.'),
                     measurement='Parent wall clock around each newly spawned process, including stdin/stdout and durable-write completion; OS caches uncontrolled.',
                     transcript_bytes=transcript.stat().st_size, final_nodes=count,
@@ -77,12 +82,17 @@ if __name__ == '__main__':
     p.add_argument('--count', type=int, default=30)
     p.add_argument('--report', required=True, type=Path)
     p.add_argument('--temp-parent', type=Path, help='Existing private parent for the synthetic fixture; default: system TEMP')
+    p.add_argument('--vault-parent', type=Path, help='Optional separate private parent for output; source/config remain in fixture root')
     args = p.parse_args()
     if args.count < 5:
         p.error('--count must be at least five')
     if args.temp_parent and not args.temp_parent.is_dir():
         p.error('--temp-parent must be an existing directory')
-    result = benchmark(args.binary.resolve(), args.count, args.temp_parent.resolve() if args.temp_parent else None)
+    if args.vault_parent and not args.vault_parent.is_dir():
+        p.error('--vault-parent must be an existing directory')
+    result = benchmark(args.binary.resolve(), args.count,
+                       args.temp_parent.resolve() if args.temp_parent else None,
+                       args.vault_parent.resolve() if args.vault_parent else None)
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(result, indent=2), encoding='utf-8')
     print(json.dumps(result, indent=2))
