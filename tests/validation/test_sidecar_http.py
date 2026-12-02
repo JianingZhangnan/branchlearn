@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import queue
 import re
+import shutil
 import subprocess
 import threading
 import time
@@ -27,7 +28,13 @@ class SidecarHttp(CliContract):
         super().setUp()
         self.write(turn(0, 'synthetic question', ROOT_TEXT))
         plugin = Path(os.environ.get('BRANCHLEARN_PLUGIN_DIR', Path(__file__).resolve().parents[2] / 'agy-plugin'))
-        main = plugin.resolve() / 'sidecars/tree/main.mjs'
+        self.plugin = self.root / 'source-plugin'
+        shutil.copytree(plugin.resolve(), self.plugin)
+        self.addCleanup(self.stop_server)
+        self.start_server()
+
+    def start_server(self):
+        main = self.plugin / 'sidecars/tree/main.mjs'
         self.token = 'independent-synthetic-test-token'
         env = dict(self.env, BRANCHLEARN_BINARY=self.binary,
                    ANTIGRAVITY_LS_ADDRESS='127.0.0.1:1', ANTIGRAVITY_CSRF_TOKEN='synthetic-csrf',
@@ -35,7 +42,6 @@ class SidecarHttp(CliContract):
         self.server = subprocess.Popen(['node', '--import', Path(os.environ['BRANCHLEARN_SDK_REGISTER']).resolve().as_uri(), str(main)],
                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                        encoding='utf-8', cwd=self.root, env=env)
-        self.addCleanup(self.stop_server)
         lines = queue.Queue()
         threading.Thread(target=lambda: lines.put(self.server.stdout.readline()), daemon=True).start()
         try:
@@ -147,6 +153,45 @@ class SidecarHttp(CliContract):
             self.assertEqual(status, 200)
             self.assertTrue(headers['Content-Type'].startswith(mime))
             self.assertTrue(body)
+
+    def test_versioned_bundle_is_immutable_until_restart_and_matches_installer(self):
+        status, html, headers = self.request('/', method='GET', authorized=False)
+        self.assertEqual(status, 200)
+        version = headers.get('X-BranchLearn-UI-Version', '')
+        self.assertRegex(version, r'^[a-f0-9]{16}$')
+        self.assertIn('no-store', headers.get('Cache-Control', ''))
+        self.assertIn('content="' + version + '"', html)
+        prefix = '/ui/' + version + '/'
+        for name in ['styles.css', 'graph.css', 'layout.js', 'graph.js', 'app.js']:
+            self.assertIn(prefix + name, html)
+            status, _, resource_headers = self.request(prefix + name, method='GET', authorized=False)
+            self.assertEqual(status, 200)
+            self.assertEqual(resource_headers.get('X-BranchLearn-UI-Version'), version)
+            self.assertIn('no-store', resource_headers.get('Cache-Control', ''))
+        _, css_before, _ = self.request(prefix + 'styles.css', method='GET', authorized=False)
+        with (self.plugin / 'sidecars/tree/styles.css').open('a', encoding='utf-8') as stream:
+            stream.write('\n/* synthetic upgrade sentinel */\n')
+        _, css_running, _ = self.request(prefix + 'styles.css', method='GET', authorized=False)
+        self.assertEqual(css_running, css_before, 'Running server must not mix old HTML with new assets')
+        self.stop_server()
+        self.start_server()
+        _, new_html, new_headers = self.request('/', method='GET', authorized=False)
+        new_version = new_headers.get('X-BranchLearn-UI-Version', '')
+        self.assertRegex(new_version, r'^[a-f0-9]{16}$')
+        self.assertNotEqual(new_version, version)
+        self.assertIn('/ui/' + new_version + '/app.js', new_html)
+        status, _, _ = self.request(prefix + 'styles.css', method='GET', authorized=False)
+        self.assertEqual(status, 404, 'Obsolete version paths must not silently serve a different bundle')
+        target = self.root / 'installed-plugins/conversation-tree'
+        hooks = self.root / 'installed-hooks.json'
+        installed = json.loads(self.run_cli('install', '--plugin-dir', target,
+                               '--hooks-file', hooks, '--plugin-source', self.plugin).stdout)
+        self.assertEqual(installed['uiVersion'], new_version)
+        manifest = json.loads((target / 'sidecars/tree/sidecar.json').read_text(encoding='utf-8'))
+        self.assertEqual(manifest['ui_config']['views'][0]['path'], '/ui/' + new_version + '/')
+        doctor = json.loads(self.run_cli('doctor', '--plugin-dir', target, '--hooks-file', hooks).stdout)
+        self.assertTrue(doctor['ok'], doctor)
+        self.assertEqual(doctor['installedUiVersion'], new_version)
 
     def test_tree_preserves_solid_and_merge_edge_semantics(self):
         self.import_(dag())
