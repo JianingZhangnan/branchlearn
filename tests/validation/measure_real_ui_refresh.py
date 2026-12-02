@@ -81,10 +81,11 @@ def collect(access, report_path, release_file=None):
         # Baseline collection is outside the measured interval; no poll-phase targeting.
         time.sleep(1)
         report['baseline'] = api('read')
-        ready = any(set(row['evaluation']['reasons']) <= {'awaiting-commit', 'baseline-frame'}
-                    and row['frame'].get('hasFocus')
-                    for row in report['baseline']['records'])
-        if not ready:
+        baseline_renderers = {row['frame']['rendererId'] for row in report['baseline']['records']
+                              if set(row['evaluation']['reasons']) <= {'awaiting-commit', 'baseline-frame'}
+                              and row['frame'].get('hasFocus')}
+        report['baseline_renderer_ids'] = sorted(baseline_renderers)
+        if not baseline_renderers:
             report['gate_status'] = 'baseline-not-visible-or-matching'
             save()
             return report
@@ -96,7 +97,8 @@ def collect(access, report_path, release_file=None):
         deadline = time.monotonic() + 8
         while True:
             observed = api('read')
-            matching = [r for r in observed['records'] if r['evaluation']['commitId'] == commit['commitId']]
+            matching = [r for r in observed['records'] if r['evaluation']['commitId'] == commit['commitId']
+                        and r['frame']['rendererId'] in baseline_renderers]
             report['observed'] = observed
             report['first_eligible'] = next((r for r in matching if r['evaluation']['eligible']), None)
             if report['first_eligible'] or time.monotonic() >= deadline:
