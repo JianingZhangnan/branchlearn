@@ -3,7 +3,7 @@
 **BranchLearn** 是一个面向 Antigravity（AGY）与 Obsidian 的引用驱动学习树归档工具。它通过 AGY `Stop` Hook 在后台静默读取对话记录，将线性聊天按 `@[Quote]` 引用位置自动整理为可自由改名、公式无损、支持联合引用（DAG）的 Markdown 笔记库，并在 AGY 侧栏提供唯一的交互式对话树视图。
 
 > **当前版本与状态说明**
-> - **适用版本**：`branchlearn 0.1.0`（Phase 1，文档核对基线对应 PR #3 提交 `0fb99d9`，核对时间：`2026-12-02T14:00-05:00`）。
+> - **适用版本**：`branchlearn 0.1.0`（Phase 1，文档核对基线对应 PR #3 提交 `2ff9073`，核对时间：`2026-12-02T15:32-05:00`）。
 > - **当前约束**：
 >   - 仓库尚未发布正式 GitHub Release，一键安装脚本当前无法从远端下载预编译包，请先通过源码构建安装。
 >   - 跨平台实测、`Hook < 15ms` 与 `UI < 500ms` 刷新等性能指标尚在独立验收中，暂不声称已达标。
@@ -63,6 +63,7 @@ branchlearn doctor
 ```
 
 > 说明：仓库内已提供 `scripts/install.ps1` 与 `scripts/install.sh` 供未来发布 GitHub Release 后一键安装使用；在 Release 正式发布前，请使用上述源码构建流程。
+> 若为覆盖升级安装：新版侧栏使用内容版本路径，升级前已打开的旧页签可能显示 `UI view does not exist`，请关闭旧页签后从插件菜单重开；如需重启 Sidecar，可在 AGY 的 **Customizations** → 插件 **More actions** 中执行 **Disable** 再 **Enable**（不会删除插件或笔记），并核对侧栏顶部 `UI <8位哈希>` 与 `branchlearn doctor` 的 `installedUiVersion` 一致（详见 [docs/usage.md](docs/usage.md)）。
 
 ### 2. 配置 Obsidian 笔记库路径
 
@@ -104,7 +105,7 @@ branchlearn doctor
 
 1. 在 AGY 中正常聊天提问；需要从某条历史回答继续下钻时，选中对应内容生成 `@[Quote]` 后提问。
 2. 每轮完整回答结束后，`Stop` Hook 自动将节点写入 Obsidian 学习目录并更新 `_index.md`。
-3. 可直接在 AGY 侧栏“对话树”视图点击节点预览、保存标题改名、双击在 Obsidian 打开，或在 Obsidian 中直接重命名 `<node_id> <标题>.md`。
+3. 可直接在 AGY 侧栏“对话树”视图点击节点预览、保存标题改名、双击在 Obsidian 打开（支持含中文与空格的笔记文件名），或在 Obsidian 中直接重命名 `<node_id> <标题>.md`。
 
 ---
 

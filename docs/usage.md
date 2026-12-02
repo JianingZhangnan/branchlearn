@@ -1,7 +1,7 @@
 # BranchLearn 用户使用指南（Phase 1）
 
 > **文档版本与状态说明**
-> - **适用版本**：`branchlearn 0.1.0`（Phase 1，核对基线对应 PR #3 提交 `0fb99d9f2cad595beb548aab24f642d8cc090f7e`、安装脚本及 CLI `--help` 实测输出），核对时间：`2026-12-02T14:00-05:00`。
+> - **适用版本**：`branchlearn 0.1.0`（Phase 1，核对基线对应 PR #3 提交 `2ff907370b79c88da454f6ecd477bc8fa09a3dc4`、安装脚本及 CLI `--help` 实测输出），核对时间：`2026-12-02T15:32-05:00`。
 > - **当前约束**：
 >   - 仓库尚未发布正式 GitHub Release，在线一键安装脚本当前无法拉取预编译包，请先通过源码构建安装。
 >   - 跨平台实测、`Hook < 15ms` 与 `UI < 500ms` 刷新等性能指标尚在独立验收中，本文档不作已达标承诺。
@@ -53,9 +53,9 @@ branchlearn install
 ```
 
 `branchlearn install` 会执行以下操作：
-1. 检查 `~/.gemini/config/plugins/` 下是否已有其它名称或 `displayName` 包含 `conversation-tree`、`branchlearn` 或 `对话树` 的冲突目录；若发现重复插件会拒绝安装（确保 AGY 内仅存在唯一的对话树插件）。
-2. 将内嵌的 `agy-plugin` 原子替换部署至 `~/.gemini/config/plugins/conversation-tree/`（亦可通过 `--plugin-source <PATH>` 指定本地插件目录）。
-3. 读取或创建 `~/.gemini/config/hooks.json`，写入 `branchlearn` 的 `Stop` Hook 配置：
+1. 检查 `~/.gemini/config/plugins/` 下是否已有其它名称或 `displayName` 包含 `conversation-tree`、`quote-tree`、`branchlearn` 或 `对话树` 的冲突目录；若发现重复插件会拒绝安装（确保 AGY 内仅存在唯一的对话树插件）。
+2. 为侧栏资源计算内容版本 `uiVersion`（16 位哈希），将其写入 `sidecars/tree/sidecar.json` 的内容版本路径 `/ui/<uiVersion>/`，并原子替换部署至 `~/.gemini/config/plugins/conversation-tree/`（亦可通过 `--plugin-source <PATH>` 指定本地插件目录）。
+3. 读取或创建 `~/.gemini/config/hooks.json`，写入 `branchlearn` 的 `Stop` Hook 配置。当 `~/.branchlearn/bin/branchlearn`（Windows 为 `~/.branchlearn/bin/branchlearn.exe`）存在时，`command` 会自动写入该路径（如 `"~/.branchlearn/bin/branchlearn hook"`），否则写入 `"branchlearn hook"`：
    ```json
    {
      "branchlearn": {
@@ -63,14 +63,14 @@ branchlearn install
        "Stop": [
          {
            "type": "command",
-           "command": "branchlearn hook",
+           "command": "~/.branchlearn/bin/branchlearn hook",
            "timeout": 10
          }
        ]
      }
    }
    ```
-   因为 Hook 命令直接调用 `branchlearn hook`，请确保 `~/.branchlearn/bin` 位于系统/用户 `PATH` 中。
+   若回退写入 `"branchlearn hook"`，请确保 `branchlearn` 所在目录位于系统/用户 `PATH` 中。
 
 如需在测试或隔离环境中安装到指定位置，可使用可选参数：
 
@@ -92,6 +92,14 @@ branchlearn install --plugin-dir /path/to/plugin --hooks-file /path/to/hooks.jso
   ```
 
 > 注意：当前尚未发布正式 GitHub Release，直接执行上述在线脚本会因缺少 Release 资产而失败；可通过环境变量 `BRANCHLEARN_VERSION`（如 `v0.1.0`）指定未来发布的版本 Tag。
+
+### 1.4 升级插件与重启 Sidecar
+
+覆盖更新二进制并重新执行 `branchlearn install` 后，由于新版侧栏采用内容版本路径（`/ui/<uiVersion>/`），请按以下步骤刷新 AGY 侧栏界面：
+
+1. **关闭旧页签并重开**：如果升级前已经打开了旧版“对话树”页签，升级后该旧路径页签可能显示 **`UI view does not exist`**。请直接关闭旧的“对话树”页签，再从唯一的“对话树”插件菜单重新打开。
+2. **重启 Sidecar（如界面未刷新）**：在 AGY 中打开 **Customizations** → 找到唯一的对话树插件 → 打开 **More actions**，依次点击 **Disable** 再点击 **Enable** 以重启 Sidecar（此操作仅重启插件进程，保留已安装的插件文件、配置与全部 Obsidian 笔记）。
+3. **核对版本一致**：查看侧栏面板左上角显示的 `UI <8位哈希>`，确认其与 `branchlearn doctor` 输出的 `installedUiVersion` 前 8 位一致，且 `versionedAssets` 为 `true`。
 
 ---
 
@@ -307,7 +315,7 @@ branchlearn rebuild-index "<vault_root>/_BranchLearn/TopicA"
   ```markdown
   > ↳ [[1.1 中心扩张为什么必要|1.1]] — *这个等号怎么来的*
   ```
-- **Obsidian Vault 自动定位**：在生成 `obsidian://open` 跳转链接时，若配置了 `vault_root` 且学习目录位于其下则以 `vault_root` 作为 Vault 根；否则会从学习目录向上查找 `.obsidian` 目录，未找到时再回退为学习目录本身。
+- **Obsidian Vault 自动定位与中文/空格文件名打开**：在生成 `obsidian://open` 跳转链接时，若配置了 `vault_root` 且学习目录位于其下则以 `vault_root` 作为 Vault 根；否则会从学习目录向上查找 `.obsidian` 目录，未找到时再回退为学习目录本身。无论从 AGY 侧栏还是 CLI 打开笔记，`obsidian://open` URI 均能正确处理文件名中的中文字符与空格（例如 `1.1 中心扩张为什么必要.md`）。
 
 ### 6.3 媒体附件与公式无损保障
 
@@ -361,7 +369,10 @@ branchlearn doctor
   "hookConfigured": true,
   "pluginComplete": true,
   "treePlugins": ["~/.gemini/config/plugins/conversation-tree"],
-  "recentLog": ""
+  "recentLog": "",
+  "installedUiVersion": "0123456789abcdef",
+  "uiViewPath": "/ui/0123456789abcdef/",
+  "versionedAssets": true
 }
 ```
 
@@ -369,10 +380,12 @@ branchlearn doctor
 
 | 现象 / 字段 | 原因判断 | 处理建议 |
 | :--- | :--- | :--- |
+| 升级后侧栏显示 `UI view does not exist` | 旧页签仍停留在升级前的版本路径，或旧 Sidecar 进程未重启 | 1. 关闭旧的“对话树”页签，再从唯一插件菜单重新打开；<br>2. 若仍提示错误，在 **Customizations** → 插件 **More actions** 中先 **Disable** 再 **Enable** 重启 Sidecar，并核对页面 `UI <8位哈希>` 与 `doctor` 的 `installedUiVersion` 一致 |
+| `versionedAssets: false` | `sidecars/tree/sidecar.json` 中的 `uiViewPath` 与当前插件资源哈希 `installedUiVersion` 不匹配 | 重新执行 `branchlearn install`，然后按 1.4 节关闭旧页签并重启 Sidecar |
 | `ok: false` 且 `treePlugins` 数量 `> 1` 或为空 | `~/.gemini/config/plugins/` 下存在重复对话树插件或未安装 | 移除冲突的旧版对话树插件目录，重新执行 `branchlearn install` |
 | `pluginComplete: false` | 插件目录缺少必要文件 | 重新执行 `branchlearn install` 覆盖修复 |
 | `hookConfigured: false` | `~/.gemini/config/hooks.json` 缺少 `branchlearn.Stop` 项或 `enabled` 为 `false` | 检查 `hooks.json` 格式是否合法 JSON，再执行 `branchlearn install` |
 | `vaultWritable: false` | `config.json` 中 `vault_root` 指向的目录不存在或无写权限 | 确认目录已创建且路径拼写/环境变量展开正确；若尚未设置 `vault_root`，该字段为 `null` |
 | `configExists: false` | 尚未创建配置文件，当前使用内置默认值 | 手动创建 `~/.branchlearn/config.json`，或执行一次 `branchlearn bind` 自动生成 |
-| AGY 回答结束后未生成节点 | 1. 当前会话未绑定且 `activation_mode` 为 `"bound_only"`；<br>2. `branchlearn` 不在 `PATH` 中；<br>3. 本轮未正常结束（非 `NO_TOOL_CALL`） | 1. 在侧栏点击开启或执行 `branchlearn bind`；<br>2. 确认终端直接运行 `branchlearn --version` 成功；<br>3. 查看日志文件 |
+| AGY 回答结束后未生成节点 | 1. 当前会话未绑定且 `activation_mode` 为 `"bound_only"`；<br>2. `~/.branchlearn/bin` 缺失或 `branchlearn` 不在 `PATH` 中；<br>3. 本轮未正常结束（非 `NO_TOOL_CALL`） | 1. 在侧栏点击开启或执行 `branchlearn bind`；<br>2. 确认二进制位于 `~/.branchlearn/bin`（或 `PATH` 中）且 `branchlearn doctor` 的 `hookConfigured` 为 `true`；<br>3. 查看日志文件 |
 | 日志位置与耗时追踪 | 需要排查运行时警告或锁冲突 | 检查全局日志 `<BRANCHLEARN_HOME>/hook.log` 与学习目录日志 `<session_dir>/.branchlearn/hook.log`（超过 1MB 自动轮转为 `hook.log.1`） |
