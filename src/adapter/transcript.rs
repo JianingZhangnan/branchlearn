@@ -116,25 +116,32 @@ pub fn infer_conversation_id(path: &Path) -> String {
 }
 /// Stream full JSONL; an incomplete final write is retried on the next sync.
 pub fn parse_transcript(path: &Path, conversation_id: &str, mode: &str) -> Result<Vec<TurnInput>> {
+    parse_resolved_transcript(&preferred_transcript(path), conversation_id, mode)
+}
+// Hook has already selected the preferred full transcript. Keep its selection
+// through parsing instead of querying the same paths again.
+pub(crate) fn parse_resolved_transcript(
+    path: &Path,
+    conversation_id: &str,
+    mode: &str,
+) -> Result<Vec<TurnInput>> {
     if !["final_only", "concat_visible"].contains(&mode) {
         bail!("invalid answer capture mode");
     }
-    let path = preferred_transcript(path);
     let opening = std::time::Instant::now();
     #[cfg(windows)]
     let f = {
         use std::os::windows::fs::OpenOptionsExt;
         const FILE_FLAG_SEQUENTIAL_SCAN: u32 = 0x0800_0000;
-        // The log is scanned monotonically; let the Windows cache manager prefetch
-        // reads instead of treating each JSONL buffer as random access.
+        // Preserve the sequential-read hint for the complete JSONL scan.
         std::fs::OpenOptions::new()
             .read(true)
             .custom_flags(FILE_FLAG_SEQUENTIAL_SCAN)
-            .open(&path)
+            .open(path)
     }
     .context("open transcript")?;
     #[cfg(not(windows))]
-    let f = std::fs::File::open(&path).context("open transcript")?;
+    let f = std::fs::File::open(path).context("open transcript")?;
     crate::core::storage::trace_timing("transcript_open", opening);
     let mut reader = BufReader::with_capacity(64 * 1024, f);
     let profiling = std::env::var_os("BRANCHLEARN_TRACE_TIMING").is_some();

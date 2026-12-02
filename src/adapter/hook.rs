@@ -39,12 +39,17 @@ pub fn handle(input: &HookInput, config: &Config) -> Result<()> {
     ) else {
         return Ok(());
     };
-    let path = PathBuf::from(&input.transcript_path);
-    if input.transcript_path.is_empty() || !super::transcript::preferred_transcript(&path).is_file()
-    {
+    let selection = std::time::Instant::now();
+    if input.transcript_path.is_empty() {
         return Ok(());
     }
-    if super::transcript::preferred_transcript(&path) == path
+    let input_path = Path::new(&input.transcript_path);
+    let path = super::transcript::preferred_transcript(input_path);
+    if !path.is_file() {
+        return Ok(());
+    }
+    storage::trace_timing("source_selection", selection);
+    if path == input_path
         && path
             .file_name()
             .is_some_and(|n| n != "transcript_full.jsonl")
@@ -54,27 +59,21 @@ pub fn handle(input: &HookInput, config: &Config) -> Result<()> {
             "warning: full transcript unavailable; compact fallback",
         );
     }
-    engine::sync_produced_turns(
-        &dir,
-        config,
-        &super::transcript::preferred_transcript(&path),
-        &input.conversation_id,
-        || {
-            let timing = std::time::Instant::now();
-            let mut turns = super::transcript::parse_transcript(
-                &path,
-                &input.conversation_id,
-                &config.answer_capture_mode,
-            )?;
-            storage::trace_timing("parse", timing);
-            for t in &mut turns {
-                if t.model.is_empty() {
-                    t.model = input.model_name.clone();
-                }
+    engine::sync_produced_turns(&dir, config, &path, &input.conversation_id, || {
+        let timing = std::time::Instant::now();
+        let mut turns = super::transcript::parse_resolved_transcript(
+            &path,
+            &input.conversation_id,
+            &config.answer_capture_mode,
+        )?;
+        storage::trace_timing("parse", timing);
+        for t in &mut turns {
+            if t.model.is_empty() {
+                t.model = input.model_name.clone();
             }
-            Ok(turns)
-        },
-    )?;
+        }
+        Ok(turns)
+    })?;
     Ok(())
 }
 pub fn run_json(json: &str) -> Result<()> {

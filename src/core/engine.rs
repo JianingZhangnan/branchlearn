@@ -122,6 +122,7 @@ impl Session {
         if !self.dirty && !force {
             return Ok(());
         }
+        let timing = std::time::Instant::now();
         let mut writes = BTreeMap::new();
         for (id, doc) in &self.docs {
             let p = &self.files[id];
@@ -143,6 +144,7 @@ impl Session {
             ".branchlearn/state.json".into(),
             serde_json::to_string_pretty(&self.state)?,
         );
+        storage::trace_timing("save_plan", timing);
         storage::commit_prepared(
             &self.dir,
             writes,

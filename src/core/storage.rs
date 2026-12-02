@@ -235,7 +235,6 @@ impl PreparedFiles {
     }
 }
 fn new_temp(parent: &Path) -> Result<tempfile::NamedTempFile> {
-    fs::create_dir_all(parent)?;
     let mut builder = tempfile::Builder::new();
     builder.prefix(".tmp.");
     // Normal attributes are flushed together with the contents, avoiding a
@@ -275,9 +274,16 @@ fn stage_prepared(
     prepared: &mut PreparedFiles,
 ) -> Result<Staged> {
     let mut staged = Vec::new();
+    let mut parents = std::collections::HashSet::new();
+    // Lock acquisition/recovery or the public commit entry establishes both.
+    parents.insert(dir.to_path_buf());
+    parents.insert(dir.join(".branchlearn"));
     for (name, text) in writes {
         let target = relative_target(dir, name)?;
         let parent = target.parent().context("transaction target parent")?;
+        if parents.insert(parent.to_path_buf()) {
+            fs::create_dir_all(parent)?;
+        }
         let mut temp = prepared.take(dir, parent)?;
         temp.write_all(text.as_bytes())?;
         staged.push((target, temp));
@@ -288,24 +294,56 @@ fn flush_staged(staged: &Staged) -> Result<()> {
     // Four flush lanes, including the calling thread. Every file still gets its
     // own sync_all; all lanes finish before the journal can be published.
     let lanes = staged.len().clamp(1, 4);
+    let profiling = std::env::var_os("BRANCHLEARN_TRACE_TIMING").is_some();
+    let start = profiling.then(Instant::now);
     thread::scope(|scope| -> Result<()> {
-        let flush_lane = |lane| -> std::io::Result<()> {
-            for (_, temp) in staged.iter().skip(lane).step_by(lanes) {
+        let flush_lane = |lane| -> std::io::Result<Vec<(String, f64)>> {
+            let mut metrics = Vec::new();
+            for (path, temp) in staged.iter().skip(lane).step_by(lanes) {
+                let timing = profiling.then(Instant::now);
                 temp.as_file().sync_all()?;
+                if let Some(timing) = timing {
+                    let kind = if path.ends_with(".branchlearn/state.json") {
+                        "state"
+                    } else if path.ends_with(".branchlearn/transaction.json") {
+                        "journal"
+                    } else if path.ends_with("_index.md") {
+                        "index"
+                    } else {
+                        "node"
+                    };
+                    metrics.push((
+                        format!("fsync_{lane}_{kind}"),
+                        timing.elapsed().as_secs_f64() * 1000.0,
+                    ));
+                    metrics.push((
+                        format!("fsync_start_{lane}_{kind}"),
+                        timing.duration_since(start.unwrap()).as_secs_f64() * 1000.0,
+                    ));
+                }
             }
-            Ok(())
+            Ok(metrics)
         };
         let mut handles = Vec::new();
         for lane in 1..lanes {
             handles.push(thread::Builder::new().spawn_scoped(scope, move || flush_lane(lane))?);
         }
+        if let Some(start) = start {
+            trace_timing("flush_spawn", start);
+        }
         let caller_result = flush_lane(0);
         for handle in handles {
-            handle
+            let metrics = handle
                 .join()
                 .map_err(|_| anyhow::anyhow!("file flush worker failed"))??;
+            if profiling {
+                extend_timings(metrics);
+            }
         }
-        caller_result?;
+        let metrics = caller_result?;
+        if profiling {
+            extend_timings(metrics);
+        }
         Ok(())
     })
 }
@@ -356,6 +394,9 @@ pub fn commit_with_renames(
     removes: Vec<String>,
     renames: Vec<CaseRename>,
 ) -> Result<()> {
+    // Direct storage callers need the directories; Session callers already hold
+    // the lock inside .branchlearn and can use commit_prepared without rechecks.
+    fs::create_dir_all(dir.join(".branchlearn"))?;
     commit_prepared(dir, writes, removes, renames, PreparedFiles::default())
 }
 pub(crate) fn commit_prepared(

@@ -230,9 +230,17 @@ pub fn config_path(cwd: &Path) -> PathBuf {
     }
 }
 pub fn load_config(cwd: &Path) -> Result<(Config, PathBuf)> {
+    let timing = std::time::Instant::now();
     let p = config_path(cwd);
+    crate::core::storage::trace_timing("config_select", timing);
     let config = if p.exists() {
-        serde_json::from_slice(&std::fs::read(&p)?).context("invalid BranchLearn configuration")?
+        let timing = std::time::Instant::now();
+        let bytes = std::fs::read(&p)?;
+        crate::core::storage::trace_timing("config_read", timing);
+        let timing = std::time::Instant::now();
+        let config = serde_json::from_slice(&bytes).context("invalid BranchLearn configuration")?;
+        crate::core::storage::trace_timing("config_decode", timing);
+        config
     } else {
         Config::default()
     };
