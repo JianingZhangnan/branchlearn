@@ -99,7 +99,7 @@ Q5（联合引用 Answer 2 与 1.1.1）──▶ Answer 3      ──▶ 按 LCA
 | US-7 | 对过去已经聊完的整段 AGY 长对话补建学习树 | 运行离线 CLI `branchlearn import` 一键回放生成完整树与 `_index.md` |
 | US-8 | 随时全局鸟瞰学习树结构与跨分支关系 | 自动维护 `_index.md`，含层级目录树双链、问题摘要与 Mermaid 拓扑图 |
 | US-9 | 在 AGY 内一边对话一边直接看到实时生长的树状视图，不必来回切窗口 | 在 AGY 侧栏（Aux Pane）唯一的对话树插件中实时显示引用驱动的知识树与联合引用边，支持点击预览、内联改名、一键绑定当前会话、双击跳转 Obsidian |
-| US-10 | 不想在 AGY 里同时挂两个互相打架的对话树插件 | 与现有 `conversation-tree` 插件合二为一（保留原有 `ForkConversation` 会话分叉能力作为同插件模式/操作，并清理旧插件，最终 AGY 内仅保留唯一一个对话树插件） |
+| US-10 | 不想在 AGY 里同时挂两个互相打架的对话树插件 | 用新版引用知识树插件原地替换旧 `conversation-tree` 插件，完全移除旧的会话分叉副模式，最终 AGY 内仅保留唯一一个轻量对话树插件 |
 
 ---
 
@@ -144,15 +144,13 @@ Q5（联合引用 Answer 2 与 1.1.1）──▶ Answer 3      ──▶ 按 LCA
 ### 5.5 媒体附件持久化（P0）
 - 自动提取用户随提问上传的手写稿照片、教材截图（`USER_INPUT.media`），拷贝去重到 `<session_dir>/assets/`，并在节点 Question 区嵌入 `![[assets/...]]`，脱离 AGY 临时缓存目录长期保存。
 
-### 5.6 AGY 侧栏交互树视图与单一插件整合（P0）
-- **唯一插件约束**：基于本机已有的 AGY Aux Pane UI 插件 `conversation-tree`（`~/.gemini/config/plugins/conversation-tree`）进行升级改造或整体替换，**最终在 AGY 中严格只保留一个对话树插件**。
-- **主视图 — 引用知识树（Quote Tree / DAG）**：
+### 5.6 AGY 侧栏交互树视图与单一插件替换（P0）
+- **唯一插件与聚焦原则**：复用本机已有 `conversation-tree`（`~/.gemini/config/plugins/conversation-tree`）的 Sidecar UI 画布基础，原地替换为纯**引用知识树（Quote Tree / DAG）**插件，**完全移除原有的 `ForkConversation` 会话分叉副模式**以减轻开发与维护压力，最终在 AGY 中严格只保留这唯一一个对话树插件。
+- **核心视图能力**：
   - 自动识别当前 AGY 活跃 `conversationId`，实时读取对应学习目录的 `.branchlearn/state.json` 与最新磁盘文件名并渲染交互式画布（平移、缩放、适配整树、定位最新节点）；
   - 实线边表示树状归属（`mount_parent`），虚线边表示联合引用（DAG 跨分支汇合边）；
-  - 点击节点可在面板内查看该节点的提问、引用摘录与回答预览，支持**直接在 AGY 面板内重命名节点标题**（同步修改磁盘文件名与 `_index.md`）以及**一键在 Obsidian 中打开对应笔记**；
+  - 点击节点可在面板内查看该节点的提问、引用摘录与回答预览，支持**直接在 AGY 面板内重命名节点标题**（同步修改磁盘文件名与 `_index.md`）以及**一键/双击在 Obsidian 中打开对应笔记**；
   - 面板内提供一键“绑定/启用当前对话到 Obsidian 学习目录”入口，无需手改 JSON 配置。
-- **兼容原有会话分叉（Fork Tree）**：
-  - 在同一插件内保留原有 `conversation-tree` 的 `ForkConversation` 会话级分叉视图与能力（可通过顶部标签切换或直接从知识树节点发起分叉），确保无功能倒退。
 
 ### 5.7 索引总览与多对话融合（P1 + P2）
 - **Phase 1**：每次落盘自动刷新 Obsidian 侧 `_index.md`（层级目录树 + 问题摘要 + Mermaid `flowchart TD` 图，树边实线、联合引用跨分支边虚线）；状态与节点同时记录 `conversation_id` 与 `parent_conversation_id`，支持多段关联 AGY 对话合入同一主题学习树。
@@ -181,7 +179,7 @@ Q5（联合引用 Answer 2 与 1.1.1）──▶ Answer 3      ──▶ 按 LCA
   - 块级极简骨架匹配器 + 公式字节级无损校验 + 块尾统一外挂分支行（Tier 1）；
   - 统一 LCA 树/DAG 编号器 + 改名感知解析器 + `_index.md` 自动生成；
   - AGY `Stop` Hook 接入 + `branchlearn import` 离线回放工具 + 一键安装脚本；
-  - **AGY 侧栏唯一对话树插件整合**（在现有 `conversation-tree` Sidecar UI 插件基础上升级支持实时 Quote Tree / DAG 视图、内联改名、一键绑定与跳转 Obsidian，且保留原有 Fork 能力，最终只保留一个插件）。
+  - **AGY 侧栏唯一对话树插件**：复用原 `conversation-tree` 画布原地替换为纯 Quote Tree / DAG 视图（移除旧 Fork 副模式），支持热刷新、内联改名、一键绑定与双击跳转 Obsidian，最终只保留一个插件。
 - **Phase 2（双向对话树 & 公式内链增强）**：
   - `branchlearn fork <node_id>`：调用 AGY `ConversationService` 从树节点反向开启干净新对话；
   - `mathjax4-pagella` 配套 `\qlink{id}{expr}` 宏支持（Tier 3 可选锚点样式）；

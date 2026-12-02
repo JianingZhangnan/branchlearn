@@ -19,7 +19,7 @@
 | [02-quote-matching-and-anchors.md](./02-quote-matching-and-anchors.md) | **块级引用匹配与公式无损锚点引擎**：顶层 Markdown 块切分、极简 NFKC + 去命令骨架匹配（零庞大符号表、零字符偏移映射）、块尾统一分支行注入、`verify_math_integrity` 断言与扩展插槽 | **核心算法层**（简洁、高鲁棒、公式绝对无损） |
 | [03-agy-hook-adapter.md](./03-agy-hook-adapter.md) | **AGY Hook 采集适配层（前端特定）**：`hooks.json`、`Stop` Hook 契约、`transcript_full.jsonl` 无损解析、多 `@[Quote]` / `media` 提取、Phase 2 `ConversationService` 派生接口 | **前端特定**（未来新增 `03b-acp-adapter.md` 并列扩展） |
 | [04-runtime-cli-and-testing.md](./04-runtime-cli-and-testing.md) | **运行时运维、配置、CLI、分发与测试规范**：配置优先级与路由、跨平台文件锁与原子写、Rust Cargo 目录结构、CLI 命令、GitHub Actions 零依赖一键安装与测试矩阵 | **工程实现与运维层** |
-| [05-agy-ui-sidecar.md](./05-agy-ui-sidecar.md) | **AGY 侧栏树状视图插件规范（Aux Pane Sidecar UI）**：基于现有 `conversation-tree` 原地升级合并（保证 AGY 内唯一插件），实时渲染引用知识树/DAG、内联改名、一键绑定、双击跳转 Obsidian，并保留原有 `ForkConversation` 会话分叉能力 | **AGY 可视化界面层** |
+| [05-agy-ui-sidecar.md](./05-agy-ui-sidecar.md) | **AGY 侧栏树状视图插件规范（Aux Pane Sidecar UI）**：复用 `conversation-tree` 画布原地替换（移除旧 Fork 副模式，保证 AGY 内唯一轻量插件），实时渲染引用知识树/DAG、内联改名、一键绑定与双击跳转 Obsidian | **AGY 可视化界面层** |
 
 ---
 

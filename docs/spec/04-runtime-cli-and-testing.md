@@ -101,15 +101,13 @@ D:\cs\branchleaner\
 │       ├── 03-agy-hook-adapter.md
 │       ├── 04-runtime-cli-and-testing.md
 │       └── 05-agy-ui-sidecar.md
-├── agy-plugin/                    # 唯一 AGY 对话树插件源码（原地升级 conversation-tree）
+├── agy-plugin/                    # 唯一 AGY 对话树插件源码（纯 Quote Tree，原地替换 conversation-tree）
 │   ├── plugin.json
 │   ├── assets/logo.svg
 │   └── sidecars/tree/
 │       ├── sidecar.json
-│       ├── main.mjs               # 极薄 Node.js Sidecar 壳（Fork + BranchTree）
+│       ├── main.mjs               # 极薄 Node.js Sidecar 壳（仅 /api/branch/*）
 │       ├── branch_service.mjs     # 读 state.json / *.md、热监听、调 branchlearn 二进制
-│       ├── service.mjs            # 保留原有 ForkConversation 服务
-│       ├── rpc.mjs / model.mjs / store.mjs
 │       ├── index.html / styles.css / graph.css
 │       └── app.js / graph.js / layout.js
 ├── src/
@@ -187,5 +185,5 @@ D:\cs\branchleaner\
 1. **历史真对话回放**：用本机真实长对话 `transcript_full.jsonl` 执行 `branchlearn import`，在 Obsidian 中检查公式渲染零报错、节点层级与源块锚点准确、手写图片加载正常、Graph View 拓扑无误。
 2. **AGY Live Hook & Aux Pane 唯一插件联调**：在测试工作区启用 `hooks.json` 并部署升级后的唯一对话树插件，连续完成 5 轮混合追问（无引用 / 单引用 / 联合引用 / 公式引用 / 改名后追问），核验：
    - Rust 二进制 Hook 平均端到端耗时 **`< 15ms`**、AI 零干扰、重复触发幂等；
-   - AGY Aux Pane 树状视图 `< 500ms` 自动热刷新，实线树边与虚线联合引用边正确显示，支持内联改名、双击打开 Obsidian 与切回 `ForkConversation` 模式；
+   - AGY Aux Pane 树状视图 `< 500ms` 自动热刷新，实线树边与虚线联合引用边正确显示，支持内联改名与双击打开 Obsidian；
    - `~/.gemini/config/plugins/` 下严格仅保留唯一一个对话树插件。
