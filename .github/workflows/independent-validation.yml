@@ -21,6 +21,8 @@ jobs:
           python-version: '3.12'
       - name: Build native CLI
         run: cargo build --release --locked
+      - name: Concurrent producer error boundaries
+        run: cargo test --locked --test producer_contract
       - name: Run independent contracts
         shell: bash
         run: |

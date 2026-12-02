@@ -78,6 +78,21 @@ class BoundaryContract(CliContract):
         self.hook()
         self.assertEqual(len(self.state()['nodes']), 2)
 
+    def test_same_transcript_size_hint_does_not_skip_new_turn(self):
+        entries = turn(0, 'source', ROOT_TEXT)
+        self.write(entries)
+        with self.transcript.open('ab') as stream:
+            stream.write(b'\n' * 8192)
+        original_size = self.transcript.stat().st_size
+        self.hook()
+        self.write(entries + turn(2, 'next', OTHER_TEXT))
+        with self.transcript.open('ab') as stream:
+            stream.write(b'\n' * (original_size - self.transcript.stat().st_size))
+        self.assertEqual(self.transcript.stat().st_size, original_size)
+        self.hook()
+        self.assertEqual(len(self.state()['nodes']), 2)
+        self.assertIn(OTHER_TEXT, self.text('2'))
+
     def test_hook_bad_config_is_fail_open(self):
         self.config.write_text('{broken', encoding='utf-8')
         self.hook()

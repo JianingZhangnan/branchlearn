@@ -11,6 +11,17 @@ $env:BRANCHLEARN_BIN = 'D:/path/to/branchlearn.exe'
 python -m unittest discover -s tests/validation -p 'test_*.py' -v
 ```
 
+The concurrent producer API also has independent native error-boundary tests:
+
+```text
+cargo test --locked --test producer_contract
+```
+
+They verify reader errors/panics, simultaneous session-open failure, preservation
+of committed notes, temporary-file cleanup and lock release for the next writer.
+Run these against the same source head as the CLI build. The independent CI entry
+runs both native API and CLI contracts.
+
 The binary can come from another worktree. Missing binaries are an error, never a
 passing/skipped acceptance run. Every test uses a temporary config, isolated home,
 and disposable vault. Install tests never target the user's real AGY configuration.
