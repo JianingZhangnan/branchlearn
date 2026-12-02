@@ -1,5 +1,6 @@
 """Additional fault, routing and Markdown boundary contracts."""
 import json
+import hashlib
 import os
 from pathlib import Path
 import time
@@ -254,6 +255,47 @@ class BoundaryContract(CliContract):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(original.read_bytes(), before)
         self.assertEqual(alias.read_bytes(), before)
+
+    def _interrupted_case_rename(self):
+        self.import_(turn(0, 'source', ROOT_TEXT))
+        self.run_cli('rename', self.out, '1', 'topic')
+        original = self.note('1').read_bytes()
+        state = self.state()
+        state['filenames']['1'] = '1 Topic'
+        via = self.out / '.branchlearn-rename-fixture'
+        self.note('1').rename(via)
+        index = (self.out / '_index.md').read_text(encoding='utf-8')
+        journal = self.out / '.branchlearn/transaction.json'
+        journal.write_text(json.dumps({
+            'writes': {'1 Topic.md': original.decode('utf-8'),
+                       '_index.md': index.replace('1 topic', '1 Topic'),
+                       '.branchlearn/state.json': json.dumps(state)},
+            'removes': [],
+            'renames': [{'from': '1 topic.md', 'to': '1 Topic.md',
+                         'via': via.name,
+                         'original_sha256': hashlib.sha256(original).hexdigest()}],
+        }), encoding='utf-8')
+        return original, via, journal
+
+    def test_interrupted_case_rename_recovers_requested_spelling(self):
+        original, via, journal = self._interrupted_case_rename()
+        self.run_cli('sync', self.out)
+        self.assertEqual(self.note('1').stem, '1 Topic')
+        self.assertEqual(self.note('1').read_bytes(), original)
+        self.assertIn('[[1 Topic', (self.out / '_index.md').read_text(encoding='utf-8'))
+        self.assertFalse(via.exists())
+        self.assertFalse(journal.exists())
+
+    def test_interrupted_case_rename_preserves_modified_recovery_file(self):
+        _, via, journal = self._interrupted_case_rename()
+        edited = b'USER EDIT AFTER INTERRUPTION'
+        via.write_bytes(edited)
+        state_before = (self.out / '.branchlearn/state.json').read_bytes()
+        result = self.run_cli('sync', self.out, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(via.read_bytes(), edited)
+        self.assertEqual((self.out / '.branchlearn/state.json').read_bytes(), state_before)
+        self.assertTrue(journal.exists())
 
     def test_recovery_journal_rejects_parent_directory_write(self):
         self.import_(turn(0, 'start', ROOT_TEXT))
