@@ -37,29 +37,51 @@
       "mainJsLocalZipHeaderByte": 189227161,
       "mainJsUncompressedBytes": 13237691,
       "zipCompressionMethod": 8,
-      "warning": "Offsets are evidence, not a byte-patching recipe. Changed compressed sizes require a proper rebuilt container and all Go embedded data references."
+      "warning": "Fixed-range candidate research preserves the entire ZIP length, all entry offsets and compressed/uncompressed sizes. Only the bridge main.js stream and its two CRC fields change; no pointer/length table is patched. Exact raw baseline and all constraints are revalidated."
     },
     "sdkSource": "third_party/jetski/cortex/sidecars/sidecar_sdk.go; SidecarManager.maybeInstallSidecarSDK/installSidecarSDK symbols exist in the known LS",
-    "sdkLiteral": {"container": "language_server.exe", "offset": 181424182, "bytes": 15040, "occurrences": 1},
+    "sdkLiteral": {
+      "container": "language_server.exe",
+      "offset": 181424182,
+      "bytes": 15040,
+      "occurrences": 1
+    },
     "sdkInstalledPath": "%USERPROFILE%/.gemini/antigravity/lib/node_modules/sidecar_sdk/preload.js",
     "sdkServing": "Installed sidecar_sdk/index.mjs reads preload.js once at module load into PRELOAD_JS and serves that cached string on /preload.js. Renderer reload alone does not reload that process cache.",
     "sdkMaterializationLimit": "Embedded bytes and installer symbols are verified. Exact overwrite/version-detection behavior is not established from Go source; a disk-only SDK patch is not a supported persistent integration."
   },
   "sourceChanges": [
-    {"target": "frontend main.js UOc", "change": "Add action only inside existing iframe source-window validation; reuse IR normal conversation switch; no composer/context calls"},
-    {"target": "frontend main.js xxd", "change": "Instance registration plus native h_a focus/visible viewport; propagate opaque request ticket R -> A.current -> O -> N; guard stale work before scroll; receipt after native scroll/highlight initiation"},
-    {"target": "embedded SDK preload.js", "change": "ui.navigateToStep(conversationId,startStepIndex) Promise; correlated parent-only receipt; bounded timeout and listener cleanup"}
+    {
+      "target": "frontend main.js UOc",
+      "change": "Add action only inside existing iframe source-window validation; reuse IR normal conversation switch; no composer/context calls"
+    },
+    {
+      "target": "frontend main.js xxd",
+      "change": "Instance registration plus native h_a focus/visible viewport; propagate opaque request ticket R -> A.current -> O -> N; guard stale work before scroll; receipt after native scroll/highlight initiation"
+    },
+    {
+      "target": "embedded SDK preload.js",
+      "change": "ui.navigateToStep(conversationId,startStepIndex) Promise; correlated parent-only receipt; bounded timeout and listener cleanup"
+    }
   ],
   "candidateFilesChangedByProperUpstreamBuild": [
     "%LOCALAPPDATA%/Programs/antigravity/resources/bin/language_server.exe (contains both rebuilt frontend ZIP and SDK literal)",
     "%USERPROFILE%/.gemini/antigravity/lib/node_modules/sidecar_sdk/preload.js (materialized SDK; must verify exact adopted hash)"
   ],
-  "filesNotRequiredToChange": ["Antigravity.exe", "resources/app.asar", "agy.exe", "conversation transcripts", "composer drafts", "archive configuration", "workspace/project files"],
-  "integrationBlocker": "No vendor source/build inputs or supported frontend override for this packaged host are available in this repository. Generated loose JS is not a deployable LS. Require upstream/source-built matching host or a vendor-supported adapter before real-host integration. No executable mutation, signature bypass, proxy injection or running-process patch is supplied.",
+  "filesNotRequiredToChange": [
+    "Antigravity.exe",
+    "resources/app.asar",
+    "agy.exe",
+    "conversation transcripts",
+    "composer drafts",
+    "archive configuration",
+    "workspace/project files"
+  ],
+  "integrationBlocker": "A workspace-only fixed-range candidate is now constructible for this one baseline using parser-proven comment removal, AST equality, same-length SDK and legal exact-capacity DEFLATE. It is NOT executed, installed, supported by the vendor or accepted as delivered navigation. Actual host startup, SDK adoption, draft/context preservation and navigation still require independent QA and separate deployment approval. Unknown versions/layouts/insufficient space stop the builder.",
   "futureControlledDeploymentSequence": [
     "QA coordinates an exclusive maintenance window with all host/CLI owners; preserves unsent drafts through normal host state handling; no forced kill or concurrent replacement.",
     "Re-read all baseline hashes and CL, including package and SDK. Refuse any unknown version. Record process/resource paths privately; this proposal cannot be reused for CLI1.5.22.",
-    "Receive a separately reviewable source-built/vendor-supported LS containing both edits, a build manifest and its expected file hashes. Run syntax + controlled fixtures on that artifact; do not hex-edit the installed Go executable.",
+    "Review either a matching source-built host or this exact baseline workspace-only fixed-range candidate with complete PE/Go-integrity/ZIP/AST/semantic/rollback receipts. Neither path permits installed-file modification without separately authorized QA deployment. The private dry-run has no deploy switch.",
     "Before any authorized replacement, back up the exact LS, complete sidecar_sdk directory and baseline manifest to a private existing-workspace directory. Hash-verify every backup and restoration target; retain original bytes. Back up/read-only hash Electron exe and app.asar as unchanged controls.",
     "With all affected owners stopped normally, stage the approved LS on the same volume, verify its hash, then replace only the known resource binary. Let supported SDK materialization run, or perform separately approved SDK deployment; verify the full SDK manifest and actual served /preload.js. Restart only the affected sidecar process normally to clear PRELOAD_JS cache.",
     "On controlled restart verify CL, served main.js and SDK hashes, renderer adoption, same/cross-conversation drafts/context, deep paged scroll/highlight receipt and focused-pane behavior. A static GET or controlled fixture alone does not establish adoption or actual draft preservation.",
@@ -71,5 +93,25 @@
     "Verify on-disk original hashes and unchanged Electron/app.asar controls, then restart normally. Confirm original served main.js/preload hashes and original conversation/draft state. Keep backups and receipts privately until QA confirms rollback.",
     "If an updater changed the baseline, stop automatic rollback and reconcile that version separately; do not overwrite newer vendor files with an old baseline."
   ],
-  "realHostAcceptanceOutstanding": ["deployable source-built/vendor-supported host artifact", "actual renderer adopts exact bridge version", "deep history same/cross conversation native target position", "real draft/context preservation", "multi-pane policy in actual layout"]
+  "realHostAcceptanceOutstanding": [
+    "Independent review/approval of matching built artifact or exact fixed-range candidate; actual host startup unexecuted",
+    "actual renderer adopts exact bridge version",
+    "deep history same/cross conversation native target position",
+    "real draft/context preservation",
+    "multi-pane policy in actual layout"
+  ],
+  "offlineFixedRangeCandidate": {
+    "builder": "scripts/build-host-fixed-range-candidate.py",
+    "sourcePreparation": "scripts/prepare-host-fixed-range.mjs",
+    "dryRun": "scripts/host-candidate-dryrun.py",
+    "scope": "Only ignored .local-check/fixed-range-host-candidate artifacts; no installed or running-file mutation",
+    "baselineBytes": 215160320,
+    "candidateSha256": "2756d17c175561d5cb127ea3b236e3a7dc61cfac22412740c1f93fd6922203f1",
+    "peLayoutUnchanged": true,
+    "zipEntries": 548,
+    "unrelatedEntryHashesUnchanged": 547,
+    "goIntegrityMetadataAndProtectedRanges": "must be byte-identical, no checksum rewriting",
+    "removedComments": "parser recognized; all line terminators retained; exact AST equality; removed license notices retained verbatim in private sidecar receipt",
+    "actualDeploymentAuthorized": false
+  }
 }

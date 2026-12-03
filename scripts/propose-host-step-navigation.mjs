@@ -29,7 +29,7 @@ function replaceOnce(source, from, to, label) {
 // Pending requests stay inside the host module, not window globals. Only the
 // existing source-window-validated sidecar dispatcher can create a request.
 const helper = `
-var BLNativeTimeline = (${createHostStepBridge.toString()})(window);
+var BLNativeTimeline = (${createHostStepBridge.toString().replace(/\r\n/g, "\n")})(window);
 `;
 host = replaceOnce(
   host,
@@ -92,7 +92,7 @@ host = replaceOnce(
   "unique focused visible native pane only; stable registration reads current callbacks",
 );
 const sdkMethod = `      navigateToStep(conversationId, startStepIndex) {
-        return (${navigateToStep.toString()})(window, conversationId, startStepIndex);
+        return (${navigateToStep.toString().replace(/\r\n/g, "\n")})(window, conversationId, startStepIndex);
       },
 `;
 sdk = replaceOnce(

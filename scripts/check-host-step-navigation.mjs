@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import vm from "node:vm";
 import { createHostStepBridge } from "./host-step-bridge.mjs";
 
-const base = ".local-check/host-step-navigation-review-110e7498";
+const base = process.argv[4] || ".local-check/host-step-navigation-review-110e7498";
 const [hostFile = `${base}/main.proposal.js`, sdkFile = `${base}/preload.proposal.js`] = process.argv.slice(2);
 const host = readFileSync(hostFile, "utf8"), sdk = readFileSync(sdkFile, "utf8");
 const receipt = JSON.parse(readFileSync(`${base}/receipt.json`, "utf8"));
@@ -16,7 +16,7 @@ assert.equal(sha(host), receipt.proposalHostSha256);
 assert.equal(sha(sdk), receipt.proposalSdkSha256);
 assert.equal(sha(readFileSync(new URL("./host-step-bridge.mjs", import.meta.url))), receipt.bridgeSourceSha256);
 assert.equal(sha(readFileSync(new URL("./host-step-integration-plan.json", import.meta.url))), receipt.integrationPlanSha256);
-assert(host.includes(`(${createHostStepBridge.toString()})(window)`));
+assert(host.includes(`(${createHostStepBridge.toString().replace(/\r\n/g, "\n")})(window)`));
 const between = (text, start, end) => {
   const p = text.indexOf(start);
   assert(p >= 0 && text.indexOf(start, p + 1) < 0, `unique start ${start}`);
