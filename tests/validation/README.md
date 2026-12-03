@@ -31,15 +31,17 @@ and disposable central archive root. Install tests never target the user's real 
 
 The December 3 contract removes question/quote/answer previews and Obsidian
 double-click behavior. Selection edits titles locally; double-click resolves the
-original conversation and source step. Exact native-turn navigation remains an
-explicit capability gap until a supported host bridge is deployed and verified
-in the real application. Offline bridge fixtures do not establish that result.
+original conversation and source step. The user authorizes a standalone Windows
+UIA companion without changing AGY/SDK. Actual tree double-click must expose the
+original question at its native position, preserve drafts and leave a split with
+the tree tab visible. Failure/cancellation restores the original layout. Synthetic
+companion/bridge fixtures do not establish real application acceptance.
 Archives require explicit learning activation and use only the configured central
 root; workspace configuration cannot redirect them. Migration tests cover backups,
 hash verification, conflicts, retry receipts and configuration updates. Directory
 alias tests accept a legitimate root alias and reject child aliases escaping it.
 
-The current suite discovers 126 Python tests plus 5 Rust public-API tests. Hosted
+The current suite discovers 145 Python tests plus 5 Rust public-API tests. Hosted
 CI explicitly skips 19 installed-SDK tests (13 SidecarHttp + 6 DiagnosticHttp);
 those must run locally. Counts describe coverage, not a passing result: consult
 the exact-head run and private acceptance report for failures and real-app gates.
@@ -47,12 +49,17 @@ Five synthetic offline-candidate tests check strict compression streams and
 refusal of unknown PE/security metadata, protected-region mutation and relocation
 overlap. They neither require vendor binaries nor execute a candidate. Private
 static binary/source audits and scratch rollback rehearsals stay outside Git.
-Ten caller fixtures check capability fallback, correlated native ACKs, invalid
+Fourteen caller fixtures check capability fallback, correlated native ACKs, invalid
 sources/receipts, timeouts and conversation/request races. Thirteen transaction
 tests use only invented opaque files under isolated temporary directories. They
 cover interruption/recovery, live-owner refusal, unknown updates, damaged backups,
 ancestor aliases, lock exclusion, candidate-independent recovery and backup history.
 They never execute a candidate or call the real host apply/rollback CLI.
+Seven original-turn mapping cases cover sparse steps, pending inputs, duplicate
+body/tag conflicts, identical-record deduplication, incomplete sources and original
+cross-conversation identity. Eight companion service cases use synthetic child
+streams to verify target/window injection refusal, scoped receipts, cancellation,
+supersede serialization and exit/close boundaries. They never start a real helper.
 
 `acceptance-matrix.md` tracks specification coverage and required manual evidence.
 The real-app checklist is separate from automated results: CLI success does not
