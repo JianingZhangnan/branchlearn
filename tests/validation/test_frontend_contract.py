@@ -37,6 +37,7 @@ const sandbox={console,URL,URLSearchParams,document:{hidden:false,fullscreenElem
       fetch:async(route,options)=>{requests.push({route,body:JSON.parse(options.body)});
         const value=route.endsWith('/tree')?{bound:true,nodes:[node],edges:[],revision:1,uiVersion:ui}:
           route.endsWith('/sourceTarget')?{sourceConversationId:original,userStep:37,assistantStep:41,
+            nativeTurnStartStepIndex:37,mappingVerified:true,
             navigation:{exactPosition:false},uiVersion:ui}:{};
         return {ok:true,json:async()=>value};}}}};
 vm.runInNewContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
