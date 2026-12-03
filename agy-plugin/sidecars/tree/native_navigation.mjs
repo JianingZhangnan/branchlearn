@@ -90,7 +90,7 @@ export class NativeNavigation {
           } else if (event.state === "complete") {
             if (job.state !== "bound" || job.cancelled || event.ok !== true
               || event.receipt !== "native-uia-source-visible" || event.conversationId !== job.destination
-              || event.userStep !== target.userStep || event.layoutRestored !== true)
+              || event.userStep !== target.userStep || event.layoutRestored !== true || event.layout !== "split")
               throw new Error("helper-position-receipt-mismatch");
             job.state = "complete";
             job.receipt = event;

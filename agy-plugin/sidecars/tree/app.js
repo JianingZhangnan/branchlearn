@@ -147,7 +147,7 @@
                 || status.receipt.receipt !== "native-uia-source-visible"
                 || status.receipt.conversationId !== target.sourceConversationId
                 || status.receipt.userStep !== target.userStep
-                || status.receipt.layoutRestored !== true)
+                || status.receipt.layoutRestored !== true || status.receipt.layout !== "split")
                 throw new Error("原消息定位尚未完成，请重试。");
               $("error").hidden = true;
               return status.receipt;

@@ -1177,6 +1177,11 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
             restore = layout.restore(&uia, cid, &mut guard, false);
         }
     }
+    let failed_phase = if result.is_ok() && restore.is_err() {
+        "restore-layout"
+    } else {
+        phase
+    };
     let output = match (result, restore) {
         (Ok(mut receipt), Ok(())) => {
             receipt["state"] = json!("complete");
@@ -1185,7 +1190,7 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
             receipt
         }
         (result, restore) => {
-            json!({"state":"failed","ok":false,"requestId":request,"failedPhase":phase,
+            json!({"state":"failed","ok":false,"requestId":request,"failedPhase":failed_phase,
             "error":result.err().map(|e|e.to_string()).unwrap_or_else(||"layout restoration failed".into()),
             "layoutRestored":restore.is_ok(),"restoreError":restore.err().map(|e|e.to_string())})
         }
