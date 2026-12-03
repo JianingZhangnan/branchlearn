@@ -21,7 +21,7 @@ const nav = new NativeNavigation({ binary: process.execPath, platform: 'win32', 
 const emit = (event) => children.at(-1).stdout.write(JSON.stringify({ requestId, ...event }) + '\n');
 const bound = () => emit({ state: 'bound', conversationId: destination, hwnd: 17, pid: 42, processCreated: '123456789012345678' });
 const receipt = (extra = {}) => emit({ state: 'complete', ok: true, receipt: 'native-uia-source-visible',
-  conversationId: destination, userStep: 101, layoutRestored: true, ...extra });
+  conversationId: destination, userStep: 101, layoutRestored: true, layout: 'split', ...extra });
 const close = () => { children.at(-1).stdout.end(); children.at(-1).emit('close', 0); };
 const tick = () => new Promise(resolve => setImmediate(resolve));
 if (scenario === 'reject_client_target') {
@@ -39,9 +39,10 @@ if (scenario === 'reject_client_target') {
   assert.equal(nav.status({ ...data, conversationId: destination }).state, 'complete');
   close();
   await assert.rejects(nav.begin(data, context, target), /reused/);
-} else if (scenario === 'wrong_step_or_restore') {
+} else if (['wrong_step_or_restore', 'maximized_receipt', 'missing_layout'].includes(scenario)) {
   const starting = nav.begin(data, context, target); bound(); await starting;
-  receipt({ userStep: 100, layoutRestored: false }); await tick();
+  receipt(scenario === 'maximized_receipt' ? { layout: 'maximized' } :
+    scenario === 'missing_layout' ? { layout: undefined } : { userStep: 100, layoutRestored: false }); await tick();
   const status = nav.status(data);
   assert.equal(status.state, 'failed');
   assert.equal(status.reason, 'helper-position-receipt-mismatch'); close();

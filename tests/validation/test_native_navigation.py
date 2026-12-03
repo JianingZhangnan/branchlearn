@@ -23,7 +23,9 @@ class NativeNavigationContract(unittest.TestCase):
         self.run_case('bound_and_owner')
 
     def test_mismatched_step_or_unrestored_layout_refuses_success(self):
-        self.run_case('wrong_step_or_restore')
+        for case in ['wrong_step_or_restore', 'maximized_receipt', 'missing_layout']:
+            with self.subTest(case=case):
+                self.run_case(case)
 
     def test_unrelated_request_receipt_fails(self):
         self.run_case('wrong_request')

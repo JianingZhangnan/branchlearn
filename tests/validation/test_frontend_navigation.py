@@ -14,7 +14,9 @@ class FrontendNavigation(unittest.TestCase):
         self.run_scenario('native_bad_step')
 
     def test_native_helper_rejects_unrestored_layout(self):
-        self.run_scenario('native_bad_restore')
+        for case in ['native_bad_restore', 'native_maximized', 'native_missing_layout']:
+            with self.subTest(case=case):
+                self.run_scenario(case)
 
     def test_unrelated_conversation_cancels_pending_native_helper(self):
         self.run_scenario('native_unrelated_cid')

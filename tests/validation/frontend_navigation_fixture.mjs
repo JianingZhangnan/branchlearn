@@ -40,13 +40,15 @@ if(scenario.startsWith('native_')) {
   let f;
   const source={...target(),navigation:{nativeHelperAvailable:true}};
   const r={ok:true,receipt:'native-uia-source-visible',requestId:'11'.repeat(16),
-    conversationId:'original-source',userStep:37,layoutRestored:true};
+    conversationId:'original-source',userStep:37,layoutRestored:true,layout:'split'};
   f=await start({source:()=>source,api:async(route,body)=>{
     if(route.endsWith('/sourceNavigate')) return {state:'bound',requestId:body.requestId,sourceConversationId:'original-source'};
     if(route.endsWith('/navigationStatus')) {
       if(scenario==='native_unrelated_cid') f.sidecar.conversationId='unrelated-conversation';
       const receipt=scenario==='native_bad_step'?{...r,userStep:38}:
-        scenario==='native_bad_restore'?{...r,layoutRestored:false}:r;
+        scenario==='native_bad_restore'?{...r,layoutRestored:false}:
+        scenario==='native_maximized'?{...r,layout:'maximized'}:
+        scenario==='native_missing_layout'?{...r,layout:undefined}:r;
       return {state:'complete',receipt};
     }
     return {};
@@ -55,7 +57,7 @@ if(scenario.startsWith('native_')) {
   await f.callbacks.open('1');
   assert.equal(f.calls.length,0);assert.equal(f.el('h1').getAttribute('aria-label'),'original heading label');
   assert.equal(f.switches[0][0],'original-source');assert.equal(f.switches[0][1].openSidePanel,true);
-  if(['native_bad_step','native_bad_restore'].includes(scenario)) {
+  if(['native_bad_step','native_bad_restore','native_maximized','native_missing_layout'].includes(scenario)) {
     assert.equal(f.el('error').hidden,false);
     assert(f.requests.some(req=>req.route.endsWith('/navigationCancel')));
   } else if(scenario==='native_unrelated_cid') {
