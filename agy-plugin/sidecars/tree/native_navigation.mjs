@@ -109,8 +109,16 @@ export class NativeNavigation {
           const event = JSON.parse(line);
           if (event.requestId !== job.requestId) throw new Error("helper-request-mismatch");
           if (event.state === "progress") {
-            if (job.state !== "bound" || !["source-conversation", "expose-timeline", "native-turn", "verify-position", "restore-layout", "verify-final-position", "diagnostic-pause"].includes(event.phase))
+            if (job.state !== "bound" || !["source-conversation", "expose-timeline", "native-turn", "verify-position", "restore-layout", "verify-final-position", "diagnostic-pause", "restore-layout-await-foreground"].includes(event.phase))
               throw new Error("helper-progress-invalid");
+            if (event.phase === "restore-layout-await-foreground") {
+              if (!Number.isSafeInteger(event.restoreUntilEpochMs)
+                || event.restoreUntilEpochMs < job.started
+                || event.restoreUntilEpochMs > Date.now() + 61000
+                || (job.restoreUntilEpochMs && job.restoreUntilEpochMs !== event.restoreUntilEpochMs))
+                throw new Error("helper-restoration-deadline-invalid");
+              job.restoreUntilEpochMs = event.restoreUntilEpochMs;
+            }
             if (event.phase === "diagnostic-pause") {
               if (!pauseMs || event.durationMs !== pauseMs || !Number.isSafeInteger(event.untilEpochMs))
                 throw new Error("helper-diagnostic-pause-invalid");
@@ -180,6 +188,7 @@ export class NativeNavigation {
       ...(job.boundWindow ? { boundWindow: job.boundWindow } : {}),
       ...(job.inputObservation ? { inputObservation: job.inputObservation } : {}),
       ...(job.diagnosticPause ? { diagnosticPause: job.diagnosticPause } : {}),
+      ...(job.restoreUntilEpochMs ? { restoreUntilEpochMs: job.restoreUntilEpochMs } : {}),
       ...(job.receipt ? { receipt: job.receipt } : {}),
       ...(job.state === "failed" ? {
         reason: job.reason, layoutRestored: job.layoutRestored === true,

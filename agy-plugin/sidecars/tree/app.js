@@ -130,13 +130,17 @@
               openSidePanel: true,
             });
           }
-          const deadline = Date.now() + 35000;
+          let deadline = Date.now() + 35000;
+          const recoveryLimit = Date.now() + 95000;
           while (Date.now() < deadline) {
             if (generation !== navigationGeneration || ![owner, target.sourceConversationId].includes(current())) {
               await api("navigationCancel", { requestId, conversationId: owner });
               return;
             }
             const status = await api("navigationStatus", { requestId, conversationId: owner });
+            if (status.phase === "restore-layout-await-foreground"
+              && Number.isSafeInteger(status.restoreUntilEpochMs))
+              deadline = Math.max(deadline, Math.min(recoveryLimit, status.restoreUntilEpochMs + 5000));
             if (generation !== navigationGeneration || ![owner, target.sourceConversationId].includes(current())) {
               await api("navigationCancel", { requestId, conversationId: owner });
               return;

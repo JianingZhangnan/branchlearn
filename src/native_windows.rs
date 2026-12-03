@@ -363,7 +363,10 @@ impl Uia {
         force_click: bool,
     ) -> Result<String> {
         self.identity.check(!restoring)?;
-        if !restoring {
+        if restoring {
+            guard.restore_ready(self)?;
+            guard.input.check_epoch(guard.restore_epoch)?;
+        } else {
             guard.check(self)?;
         }
         let e = self.button(cid, label)?;
@@ -516,6 +519,9 @@ struct Guard {
     started: Instant,
     cancel: mpsc::Receiver<()>,
     cancelled: bool,
+    request: String,
+    restore_deadline: Option<Instant>,
+    restore_until_epoch: Option<u64>,
 }
 impl Guard {
     fn new(request: &str) -> Result<Self> {
@@ -535,6 +541,9 @@ impl Guard {
             started: Instant::now(),
             cancel,
             cancelled: false,
+            request: request.into(),
+            restore_deadline: None,
+            restore_until_epoch: None,
         })
     }
     fn check(&mut self, uia: &Uia) -> Result<()> {
@@ -554,6 +563,43 @@ impl Guard {
         self.check(uia)?;
         std::thread::sleep(Duration::from_millis(80));
         self.check(uia)
+    }
+    fn restore_ready(&mut self, uia: &Uia) -> Result<()> {
+        uia.identity.check(false)?;
+        if unsafe { GetForegroundWindow() } == uia.identity.hwnd {
+            return Ok(());
+        }
+        // Navigation has ended. Cleanup may wait for its SAME owner window,
+        // never raising it or sending input to a different foreground app.
+        self.cancelled = true;
+        let deadline = *self
+            .restore_deadline
+            .get_or_insert_with(|| Instant::now() + Duration::from_secs(60));
+        let until = match self.restore_until_epoch {
+            Some(until) => until,
+            None => {
+                let until =
+                    SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64 + 60000;
+                self.restore_until_epoch = Some(until);
+                until
+            }
+        };
+        let _ = emit(json!({"state":"progress","requestId":self.request,
+            "phase":"restore-layout-await-foreground","restoreUntilEpochMs":until}));
+        while unsafe { GetForegroundWindow() } != uia.identity.hwnd {
+            uia.identity.check(false)?;
+            ensure!(
+                Instant::now() < deadline,
+                "original AGY window did not return before layout restoration deadline"
+            );
+            std::thread::sleep(Duration::from_millis(80));
+        }
+        uia.identity.check(true)?;
+        // Input used in the other application remains delivered. After return,
+        // require released keys/buttons and a fresh quiet epoch before cleanup.
+        self.restore_epoch = self.input.restoration_epoch()?;
+        let _ = emit(json!({"state":"progress","requestId":self.request,"phase":"restore-layout"}));
+        Ok(())
     }
 }
 fn wait<T>(
@@ -1039,7 +1085,8 @@ fn settle(
     let start = Instant::now();
     while start.elapsed() < Duration::from_millis(1100) {
         if restoring {
-            uia.identity.check(false)?;
+            guard.restore_ready(uia)?;
+            guard.input.check_epoch(guard.restore_epoch)?;
         } else {
             guard.check(uia)?;
         }
@@ -1090,6 +1137,9 @@ impl Layout {
         Ok(())
     }
     fn restore(&mut self, uia: &Uia, cid: &str, guard: &mut Guard, success: bool) -> Result<()> {
+        if self.hidden || self.restored_maximize {
+            guard.restore_ready(uia)?;
+        }
         guard.restore_epoch = guard.input.restoration_epoch()?;
         uia.identity.check(false)?;
         if self.hidden {
@@ -1292,6 +1342,14 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
     // A dead sidecar/stdout must not skip cleanup of an owned right-pane change.
     let _ = emit(json!({"state":"progress","requestId":request,"phase":"restore-layout"}));
     let mut restore = layout.restore(&uia, cid, &mut guard, result.is_ok());
+    if result.is_ok() && guard.cancelled {
+        result = Err(anyhow::anyhow!(
+            "navigation cancelled: foreground window changed"
+        ));
+        if restore.is_ok() {
+            restore = layout.restore(&uia, cid, &mut guard, false);
+        }
+    }
     if result.is_ok() && restore.is_ok() {
         phase = "verify-final-position";
         let _ = emit(json!({"state":"progress","requestId":request,"phase":phase}));
