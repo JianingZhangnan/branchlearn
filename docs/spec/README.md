@@ -19,7 +19,7 @@
 | [02-quote-matching-and-anchors.md](./02-quote-matching-and-anchors.md) | **块级引用匹配与公式无损锚点引擎**：顶层 Markdown 块切分、极简 NFKC + 去命令骨架匹配（零庞大符号表、零字符偏移映射）、块尾统一分支行注入、`verify_math_integrity` 断言与扩展插槽 | **核心算法层**（简洁、高鲁棒、公式绝对无损） |
 | [03-agy-hook-adapter.md](./03-agy-hook-adapter.md) | **AGY Hook 采集适配层（前端特定）**：`hooks.json`、`Stop` Hook 契约、`transcript_full.jsonl` 无损解析、多 `@[Quote]` / `media` 提取、Phase 2 `ConversationService` 派生接口 | **前端特定**（未来新增 `03b-acp-adapter.md` 并列扩展） |
 | [04-runtime-cli-and-testing.md](./04-runtime-cli-and-testing.md) | **运行时运维、配置、CLI、分发与测试规范**：配置优先级与路由、跨平台文件锁与原子写、Rust Cargo 目录结构、CLI 命令、GitHub Actions 零依赖一键安装与测试矩阵 | **工程实现与运维层** |
-| [05-agy-ui-sidecar.md](./05-agy-ui-sidecar.md) | **AGY 侧栏树状视图插件规范（Aux Pane Sidecar UI）**：复用 `conversation-tree` 画布原地替换（移除旧 Fork 副模式，保证 AGY 内唯一轻量插件），实时渲染引用知识树/DAG、内联改名、一键绑定与双击跳转 Obsidian | **AGY 可视化界面层** |
+| [05-agy-ui-sidecar.md](./05-agy-ui-sidecar.md) | **AGY 侧栏树状视图插件规范（Aux Pane Sidecar UI）**：复用 `conversation-tree` 画布原地替换（移除旧 Fork 副模式、正文预览与双击 Obsidian，保证 AGY 内唯一轻量插件），实时渲染引用知识树/DAG、内联改名、中央默认路径一键开启与双击跳回 AGY 原对话 | **AGY 可视化界面层** |
 
 ---
 
@@ -46,7 +46,7 @@
 ┌──────────────────────────────────────────────────────────────────────┐
 │           Visualization & Reading Surfaces (双端实时一致)             │
 │  1. AGY Aux Pane 唯一对话树插件    ── 见 05-agy-ui-sidecar.md         │
-│  2. Obsidian Vault (_index.md / Graph View / 节点笔记)                │
+│  2. 中央归档目录 (<archive_root>/projects/<project>/<session>/，保留 Markdown/Obsidian 笔记协议) │
 └──────────────────────────────────────────────────────────────────────┘
 ```
 

@@ -1,7 +1,7 @@
 # Spec 05 — AGY 侧栏树状视图插件规范（Aux Pane Sidecar UI）
 
 - **定位**：在 Antigravity（AGY 2.0）侧栏（Aux Pane）中实时展示交互式“引用知识树（Quote Tree / DAG）”的**唯一** UI 插件规范。
-- **复用基础**：复用原有 `~/.gemini/config/plugins/conversation-tree` 的 `sidecar_sdk` 外壳与零依赖原生 JS/SVG 画布组件（`layout.js` / `graph.js`），**完全移除旧插件的 `ForkConversation` 会话分叉副模式及相关 RPC 逻辑**，聚焦轻量化与低维护成本。
+- **复用基础**：复用原有 `~/.gemini/config/plugins/conversation-tree` 的 `sidecar_sdk` 外壳与零依赖原生 JS/SVG 画布组件（`layout.js` / `graph.js`），**完全移除旧插件的 `ForkConversation` 会话分叉副模式及相关 RPC 逻辑**，同时移除节点正文预览与双击打开 Obsidian，聚焦轻量化树览、标题改名与原对话回跳。
 - **源码归属**：统一纳入仓库内 `agy-plugin/` 目录进行版本管理，通过 `branchlearn install` 原地替换部署至 `~/.gemini/config/plugins/`。
 
 ---
@@ -27,15 +27,15 @@
 ┌────────────────────────────────────────────────────────────────────┐
 │               Thin Node.js Sidecar Server (main.mjs)               │
 │  └─ BranchTreeService (branch_service.mjs)                         │
-│       ├─ 读取 ~/.branchlearn/config.json 路由当前 conversationId    │
-│       ├─ 读取 <session_dir>/.branchlearn/state.json + 实时 *.md     │
+│       ├─ 读取全局 config.json 只读解析当前 conversationId 中央路径    │
+│       ├─ 读取 <session_dir>/.branchlearn/state.json + *.md 前 8KiB 头│
 │       ├─ fs.watch 监听 state.json 与目录文件变化（防抖 150ms）      │
-│       └─ 调用原生 branchlearn 二进制完成重命名/绑定/导入/打开文件    │
+│       └─ 调用原生 branchlearn 完成重命名/绑定/导入/源位置校验       │
 └───────────────────────────────┬────────────────────────────────────┘
                                 │ 共享同一份文件系统树协议
                                 ▼
 ┌────────────────────────────────────────────────────────────────────┐
-│        <session_dir>/ (.branchlearn/state.json, 1.md, _index.md)   │
+│  <archive_root>/projects/<project>/<session>/ (state.json, *.md)   │
 │        ▲                                                           │
 │        └── 由 AGY Stop Hook (Rust 原生 branchlearn 二进制) 静默写入 │
 └────────────────────────────────────────────────────────────────────┘
@@ -56,19 +56,20 @@
   - `"command": "node"`, `"args": ["main.mjs"]`
   - `"restart_policy": "always"`
   - `"has_web_ui": true`
-  - `"ui_config.views": [{ "path": "/", "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE", "title": "对话树" }]`
-- **鉴权要求**：启动时强制校验 `process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN`；所有涉及笔记读取、重命名与绑定的路由一律走经 `sidecar_sdk` 鉴权的 `POST /api/branch/...` 接口。
+  - `"ui_config.views": [{ "path": "/ui/<uiVersion>/", "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE", "title": "对话树" }]`（由 `branchlearn install` 根据 UI 资源哈希写入内容版本路径）
+- **鉴权要求**：启动时强制校验 `process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN`；所有涉及树状态读取、重命名、绑定与原对话定位的路由一律走经 `sidecar_sdk` 鉴权的 `POST /api/branch/...` 接口。
 
 ### 3.2 API 契约（全部为鉴权 `POST`）
 
 | 路由 | 请求体 | 返回与行为 |
 | :--- | :--- | :--- |
-| `/api/branch/tree` | `{ conversationId, workspacePaths? }` | 查找当前会话绑定的 `session_dir`；未绑定返回 `{ bound: false, suggestedDir }`；已绑定返回 `{ bound: true, sessionDir, topicName, revision, nodes, edges }` |
-| `/api/branch/node` | `{ conversationId, nodeId }` | 读取磁盘实时 `.md` 文件，返回 `{ nodeId, filename, title, parents, children, question, quotes, answerPreview, obsidianUri, filePath, userStep, assistantStep }` |
-| `/api/branch/rename` | `{ conversationId, nodeId, title }` | 调用 `branchlearn rename`，校验标题合法性（禁止 Windows 非法字符 `\/:*?"<>|`），原子重命名并同步邻接双链与 `_index.md` |
-| `/api/branch/bind` | `{ conversationId, targetDir, importExisting? }` | 调用 `branchlearn bind`，写入绑定关系；若 `importExisting: true`（默认），立即补导入当前对话已有轮次 |
-| `/api/branch/unbind` | `{ conversationId }` | 调用 `branchlearn unbind` 解除绑定（保留已生成的 Obsidian 笔记） |
-| `/api/branch/open` | `{ conversationId, nodeId, mode: "obsidian" \| "reveal" }` | 在本机呼起 `obsidian://open?vault=<vault>&file=<rel_path>` 或资源管理器定位文件 |
+| `/api/branch/tree` | `{ conversationId, workspacePaths? }` | 只读调用 `branchlearn resolve`（不偷偷创建绑定）；未绑定返回 `{ bound: false, migrationRequired, disabled }`；已绑定返回 `{ bound: true, sessionDir, topicName, revision, nodes, edges }`（常规列表仅读取节点文件前 8KiB 头部解析 `node_id`，不读取或返回正文预览） |
+| `/api/branch/rename` | `{ conversationId, nodeId, title }` | 调用 `branchlearn rename`，校验标题合法性（禁止非法字符），原子重命名并同步邻接双链与 `_index.md` |
+| `/api/branch/bind` | `{ conversationId, importExisting? }` | 不接受任意 `targetDir` 参数；使用 `resolve` 计算的中央目录调用 `branchlearn bind`（若 `migrationRequired` 则拒绝并提示先完成迁移）；默认 `importExisting: true` |
+| `/api/branch/unbind` | `{ conversationId }` | 调用 `branchlearn unbind` 暂停当前会话自动捕获，同时保留中央绑定身份与已有笔记 |
+| `/api/branch/sourceTarget` | `{ conversationId, nodeId }` | 调用 `branchlearn source-target <session_dir> <nodeId>`，校验 `NodeMeta` 中 `sourceConversationId`、`userStep`、`assistantStep` 与完整记录一致，返回 `{ sourceConversationId, userStep, assistantStep, nativeTurnStartStepIndex, mappingVerified, navigation }` |
+
+> 说明：旧版 `/api/branch/node`（正文预览）与 `/api/branch/open`（Obsidian / 资源管理器打开）已移除。另仅供开发/QA 自动化测试使用的 `/api/branch/diagnostics` 默认关闭，不属于常规产品界面能力。
 
 ---
 
@@ -89,18 +90,22 @@
 - 中部标题：优先显示用户改名后的标题（如 `中心扩张为什么必要`），未改名时显示 `question_summary`；
 - 底部元信息：`N 个追问分支` / `引用自 1.1` / 匹配置信度轻提示（仅 `fallback` 时提示 `⚠ 兜底挂载`）。
 
-### 4.3 交互与热刷新
-- **单击节点**：下方详情区展示完整问题、引用摘录与回答预览，提供两个快捷按钮：`✎ 改名`、`↗ 在 Obsidian 打开`。
-- **双击节点**：直接通过 `obsidian://open` 在 Obsidian 中打开对应 `.md` 文件。
-- **自动热刷新**：Sidecar 后端基于 `fs.watch`（防抖 150ms）维护递增 `revision` 号；前端轻量轮询 `revision`，当 `Stop` Hook 写完新节点或用户在 Obsidian 中改名文件时，AGY 侧栏树在 **`< 500ms`** 内自动刷新。
-- **未绑定空态引导**：打开未绑定学习树的对话时，展示极简引导卡片（目标目录输入 + `[一键开启并导入已有轮次]` 按钮）。
+### 4.3 交互、原对话回跳与热刷新
+- **单击节点**：下方精简区仅展示节点编号、当前标题、标题编辑框（`保存标题`）与 `↗ 打开 AGY 原会话` 按钮；**不展示问题/引用/回答正文预览**。
+- **双击节点 / 点击 `↗ 打开 AGY 原会话`**：
+  - **目标交互**：跳回 AGY 原对话对应位置（设计方向为复用 AGY 原生左侧时间线圆点定位机制）；
+  - **当前实际能力与宿主缺口**：当前已安装 AGY 宿主 / SDK 尚未向 Sidecar 开放 step 导航接口（`1.5.22` CLI 及现网宿主均无该 bridge，`navigation.exactPosition === false`）。因此前端仅调用 `window.sidecar.ui.toggleConversation(sourceConversationId, { openSidePanel: false })` 切换到原对话，并显式提示“当前宿主尚未开放原轮次定位，无法自动跳到该条消息”。精确位置跳转有待后续宿主源码或可部署构建支持；仓库内的离线 bridge 提案与受控脚本不代表真实宿主集成。
+- **自动热刷新**：Sidecar 后端基于 `fs.watch`（防抖 150ms）维护递增 `revision` 号；前端轻量轮询 `revision`，当 `Stop` Hook 写完新节点或外部改名文件时，AGY 侧栏树在 **`< 500ms`** 内自动刷新。
+- **未绑定 / 迁移提示引导**：
+  - 未绑定时仅展示极简中央归档说明与 `[开启并导入已有轮次]` 按钮，**不要求输入任意目标目录**；
+  - 若检测到旧版项目内绑定需要迁移（`migrationRequired: true`），隐藏新建绑定表单并提示先通过 CLI `archive migrate-plan` / `migrate-apply` 完成安全迁移。
 
 ---
 
 ## 5. 节点重命名双链同步约束
 
 - 在 AGY 侧栏树中改名 → 直接调用 Rust 核心引擎 `branchlearn rename <session_dir> <node_id> "<new_title>"`：加锁 → 原子重命名 → 安全更新同目录相邻节点双链（经 `verify_math_integrity` 校验）→ 重建 `_index.md`。
-- 在 Obsidian 中直接改名 → Obsidian 自动维护已有双链，BranchLearn 改名感知解析器（Spec 01）自动识别最新文件名，Sidecar 监听文件变动后自动刷新树视图与 `_index.md`。
+- 在外部（如文件管理器或编辑器）直接改名 → BranchLearn 改名感知解析器（Spec 01）自动识别最新文件名，Sidecar 监听文件变动后触发 `rebuild-index` 自动刷新树视图、同目录双链与 `_index.md`。
 
 ---
 
