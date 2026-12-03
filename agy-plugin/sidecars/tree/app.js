@@ -97,6 +97,8 @@
       )
         throw new Error("原消息来源尚未验证，无法定位。");
       if (target.navigation?.nativeHelperAvailable === true) {
+        if (target.mappingVerified !== true || !Number.isSafeInteger(target.userStep) || target.userStep < 0)
+          throw new Error("原消息来源尚未验证，无法定位。");
         const requestId = Array.from(crypto.getRandomValues(new Uint8Array(16)),
           (b) => b.toString(16).padStart(2, "0")).join("");
         const marker = `BranchLearn navigation ${requestId}`;
@@ -131,11 +133,15 @@
           }
           const deadline = Date.now() + 35000;
           while (Date.now() < deadline) {
-            if (generation !== navigationGeneration) {
+            if (generation !== navigationGeneration || ![owner, target.sourceConversationId].includes(current())) {
               await api("navigationCancel", { requestId, conversationId: owner });
               return;
             }
             const status = await api("navigationStatus", { requestId, conversationId: owner });
+            if (generation !== navigationGeneration || ![owner, target.sourceConversationId].includes(current())) {
+              await api("navigationCancel", { requestId, conversationId: owner });
+              return;
+            }
             if (status.state === "complete") {
               if (status.receipt?.ok !== true || status.receipt.requestId !== requestId
                 || status.receipt.receipt !== "native-uia-source-visible"
