@@ -1,6 +1,6 @@
 # BranchLearn — 技术规格说明书总览（Spec Index）
 
-- **版本**：1.0.0 收敛阶段（AGY Hook 方案 + Rust 原生核心 + 前端无关树协议）
+- **版本**：1.0.0（AGY Hook 方案 + Rust 原生核心 + 前端无关树协议）
 - **对应需求文档**：[PRD.md](../PRD.md)
 - **核心技术栈**：
   - **核心引擎 & CLI / Hook**：**Rust**（Edition 2021，编译为单个零依赖静态二进制 `branchlearn.exe` / `branchlearn`，冷启动到落盘 `< 15ms`）
@@ -20,7 +20,7 @@
 | [03-agy-hook-adapter.md](./03-agy-hook-adapter.md) | **AGY Hook 采集适配层（前端特定）**：`hooks.json`、`Stop` Hook 契约、`transcript_full.jsonl` 无损解析、多 `@[Quote]` / `media` 提取、Phase 2 `ConversationService` 派生接口 | **前端特定**（未来新增 `03b-acp-adapter.md` 并列扩展） |
 | [04-runtime-cli-and-testing.md](./04-runtime-cli-and-testing.md) | **运行时运维、配置、CLI、分发与测试规范**：配置优先级与路由、跨平台文件锁与原子写、Rust Cargo 目录结构、CLI 命令、GitHub Actions 零依赖一键安装与测试矩阵 | **工程实现与运维层** |
 | [05-agy-ui-sidecar.md](./05-agy-ui-sidecar.md) | **AGY 侧栏树状视图插件规范（Aux Pane Sidecar UI）**：复用 `conversation-tree` 画布原地替换（移除旧 Fork 副模式与正文预览，保证 AGY 内唯一轻量插件），实时渲染引用知识树/DAG、单行改名、中央默认路径一键开启、双击跳回 AGY 原对话及按钮打开 Obsidian 中央笔记 | **AGY 可视化界面层** |
-| [06-phase1-ui-and-navigation-revision.md](./06-phase1-ui-and-navigation-revision.md) | **Phase 1 侧栏 UI 紧凑化、竖向主线与双击定位修复规格（含原图与验收表）**：记录全节点定位失败基线、竖向主线+侧向分支布局、去顶部 header、单行标题编辑、“在 Obsidian 中打开”及 13 节点/纯移动闭环证据快照 | **13/13 与纯移动已闭环；另待 `0x80040201` 最小修复 head** |
+| [06-phase1-ui-and-navigation-revision.md](./06-phase1-ui-and-navigation-revision.md) | **Phase 1 侧栏 UI 紧凑化、竖向主线与双击定位修复规格（含原图与验收表）**：记录全节点定位失败基线、竖向主线+侧向分支布局、去顶部 header、单行标题编辑、“在 Obsidian 中打开”及 `d74ed81` / `b1e0e9f`（`1.0.0`）验收结果快照 | **1.0.0 实机验收快照已更新（保留原始需求与 3 张原图）** |
 
 ---
 

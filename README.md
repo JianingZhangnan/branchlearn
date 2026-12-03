@@ -2,16 +2,15 @@
 
 **BranchLearn** 是一个面向 Antigravity（AGY）的引用驱动学习树归档工具。它通过 AGY `Stop` Hook 在后台静默读取对话记录，将线性聊天按 `@[Quote]` 引用位置自动整理为可自由改名、公式无损、支持联合引用（DAG）的 Markdown 笔记树，集中保存在项目与 FPKS 之外的中央归档目录，并在 AGY 侧栏提供唯一的交互式对话树视图。
 
-> **当前版本与状态说明**
-> - **目标版本与基线**：即将固定为 `branchlearn 1.0.0`（用户已授权收敛至 `1.0.0` 并合入发布，最终 `1.0.0` 版本号与远端 Tag / Release 由仓库总控统一落地；**在实际 Release 正式发出前，不提前宣称已发布**）。已核对基线：功能 `d74ed81f51f6077295278f438a4d761642c6f6fe`、测试 `d5b0705d65660936ced5194349e0cfdc8067824f`、UI `a93007cf17fa9ba2`（`2026-12-03T13:06-05:00`）。
-> - **已验证摘要（按上述基线标注）**：
->   - **核心与侧栏交付**：不修改 AGY 本体或 `sidecar_sdk`，实现中央 `D:/learn/Branchlearn` 集中归档、默认 `bound_only` 作用域、无正文预览、顶部去 header、主线 `1..7` 竖排 + 追问横展、单行标题改名，以及按钮 **“在 Obsidian 中打开”** 在独立中央 Vault 真实打开未改名及中文/空格/`%` 改名文件。
->   - **同会话树双击定位**：`d74ed81` 已实机验证 **13/13** 真实节点逐个双击定位成功、四类真实干扰（键盘/点击/滚轮/切走前台不抢焦点等待返回恢复）取消恢复，以及实际用户任务 `externalPointerMoves=880` / `intervention=none` / `complete`（正常双击无需把鼠标移入主窗口，正常纯鼠标移动缺证已关闭）；完整保留草稿、原用户改名、中央数据与 AGY/SDK 哈希（详见 [Spec 06](docs/spec/06-phase1-ui-and-navigation-revision.md#5-当前验收与证据快照d74ed81--d5b0705)）。
->   - **自动化测试与 CI**：`d74ed81` / `d5b0705` 本机通过 `168` 项 Python + `12` 项 Rust；三平台源码 CI（`47162228742` / `47163866846` / `47163866825`）全绿 `SUCCESS`（CI 上跳过须已安装 AGY SDK 的 `22` 项，其余 `146` 项 Python + `12` 项 Rust 三平台全过）。
-> - **已知限制（如实标注，未写成已通过）**：
->   - **Windows stale UIA（`0x80040201`）**：真实用户曾出现该问题，已交开发做最小修复，最终修复 head 尚待合入（**目前不宣称已修**）；
->   - **原 Hook 性能与计时**：`Stop` Hook `< 15ms` 门禁未达标（历史实测均值约 `15.7ms–17.4ms`）及原 `5` 轮真实 `Stop` 原生时长缺证按已知限制保留（已获用户授权收敛 `1.0.0` 合并，但不宣称通过）；
->   - **定位边界**：**跨会话跳转**仅受控合成验证；**纯图片无文字提问**暂不支持精确定位；**macOS / Linux** 无 `branchlearn-native`，仅切换回原对话；Phase 2/3 能力（`branchlearn fork`、`\qlink`、Obsidian ACP）不属于 `1.0.0` 范围。
+> **当前版本与能力说明**
+> - **当前版本**：`branchlearn 1.0.0`（对应最小修复源 `b1e0e9f78849c6e546dde15c79ba23dfd28f968e` / 测试 `5b31d3c`；全量验证基准 `d74ed81f51f6077295278f438a4d761642c6f6fe` / `d5b0705d65660936ced5194349e0cfdc8067824f`、UI `a93007cf17fa9ba2`）。
+> - **核心能力与已验证范围**：
+>   - **无侵入归档与侧栏 UI**：不修改 AGY 本体或 `sidecar_sdk`，提供中央 `D:/learn/Branchlearn` 集中归档、默认 `bound_only` 作用域、无正文预览、无冗余顶部 header、主线 `1..7` 竖排 + 追问横展、单行标题改名，以及按钮 **“在 Obsidian 中打开”** 在独立中央 Vault 真实打开未改名及含中文/空格/`%` 改名笔记。
+>   - **同会话树双击定位**：`d74ed81` 已实机验证 **13/13** 真实节点逐一双击定位、四类真实干扰（键盘/点击/滚轮/切走前台不抢焦点等待返回恢复）取消恢复与 `externalPointerMoves=880` / `intervention=none` / `complete` 纯鼠标移动闭环（正常双击无需将鼠标移入主窗口），草稿与原用户数据完整保护；`b1e0e9f78849c6e546dde15c79ba23dfd28f968e`（`5b31d3c`）将单次稳定采样改为共享一次 fresh snapshot（样本之间仍完全重抓），并已在真实节点 `6.2` 原 `0x80040201` stale UIA 失败路径通过重抓与分栏最终校验。
+>   - **测试与 CI 基准**：`d74ed81` / `d5b0705` 本机通过 `168` 项 Python + `12` 项 Rust，三平台源码 CI（`47162228742` / `47163866846` / `47163866825`）全绿（CI 上跳过须已安装 AGY SDK 的 `22` 项后，`146` 项 Python + `12` 项 Rust 三平台全过）。
+> - **已知限制**：
+>   - `Stop` Hook `< 15ms` 门禁未达标（历史实测均值约 `15.7ms–17.4ms`）及原 `5` 轮真实 `Stop` 原生时长缺证按已知限制保留；
+>   - **跨会话跳转**目前仅受控合成验证；**纯图片无文字提问**暂不支持精确定位；**macOS / Linux** 无 `branchlearn-native`，仅切换回原对话；Phase 2/3 能力（`branchlearn fork`、`\qlink`、Obsidian ACP）不属于 `1.0.0` 范围。
 
 ---
 
@@ -70,7 +69,7 @@ branchlearn install
 branchlearn doctor
 ```
 
-> 说明：仓库内已提供 `scripts/install.ps1` 与 `scripts/install.sh` 一键安装脚本，待 `v1.0.0` GitHub Release 正式发布后可直接拉取预编译包；在 Release 发出前可使用上述源码构建流程。
+> 说明：可通过 `v1.0.0` 发布包（见 [docs/usage.md](docs/usage.md) 的 `scripts/install.ps1` / `scripts/install.sh` 一键安装脚本）或上述源码构建流程安装。
 > 若为覆盖升级安装：新版侧栏使用内容版本路径，升级前已打开的旧页签可能显示 `UI view does not exist`，请关闭旧页签后从插件菜单重开；如需重启 Sidecar，可在 AGY 的 **Customizations** → 插件 **More actions** 中执行 **Disable** 再 **Enable**（不会删除插件或笔记），并执行 `branchlearn doctor` 核对 `installedUiVersion` 与 `versionedAssets: true`（详见 [docs/usage.md](docs/usage.md)）。
 
 ### 2. 检查或配置中央归档根（`archive_root`）
