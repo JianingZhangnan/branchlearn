@@ -1,0 +1,90 @@
+// Invented host fixture. Never opens a real app or conversation.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+const [appFile, scenario] = process.argv.slice(2);
+const deferred = () => { let resolve,reject; const promise=new Promise((a,b)=>{resolve=a;reject=b;}); return {promise,resolve,reject}; };
+const settle = async () => { await new Promise(setImmediate);await new Promise(setImmediate); };
+const target = (cid='original-source',step=37) => ({sourceConversationId:cid,userStep:step,
+  assistantStep:step+4,nativeTurnStartStepIndex:step,mappingVerified:true,navigation:{exactPosition:false}});
+const receipt = (cid='original-source',step=37) => ({ok:true,receipt:'native-scroll-highlight',
+  conversationId:cid,startStepIndex:step,requestId:'fixture-request',paneSequence:1});
+async function start(options={}) {
+  const elements=new Map(),timers=new Map(),requests=[],calls=[],switches=[];
+  let nextTimer=0,callbacks;
+  const el=id=>{if(!elements.has(id))elements.set(id,{id,hidden:true,textContent:'',value:'',dataset:{},
+    listeners:{},addEventListener(name,fn){this.listeners[name]=fn;}});return elements.get(id);};
+  class Graph {constructor(_,select,open){callbacks={select,open};}select(){}render(){}reset(){}focus(){}fit(){}zoom(){}}
+  const ui='a'.repeat(16),sidecar={conversationId:'owner-conversation',getWorkspaceUris:async()=>[],
+    ui:{toggleConversation:(...args)=>switches.push(args)},fetch:async(route,init)=>{
+      const body=JSON.parse(init.body);requests.push({route,body});
+      const value=route.endsWith('/tree')?{bound:true,nodes:[{id:'1',title:'Invented title'}],edges:[],revision:1,uiVersion:ui}:
+        route.endsWith('/sourceTarget')?await(options.source?.(body.nodeId)??target()):{};
+      return {ok:true,json:async()=>value};
+    }};
+  if(options.navigate)sidecar.ui.navigateToStep=(...args)=>{calls.push(args);return options.navigate(...args);};
+  const sandbox={console,URL,URLSearchParams,setTimeout:(fn,delay)=>{const id=++nextTimer;timers.set(id,{fn,delay});return id;},
+    clearTimeout:id=>timers.delete(id),document:{hidden:false,fullscreenElement:null,querySelector:()=>({content:ui}),
+      getElementById:el,querySelectorAll:()=>[]},location:{search:'',href:'plugin://fixture/ui/'+ui+'/'},
+    window:{addEventListener(){},BranchLearnGraph:Graph,BranchLearnPaintDiagnostics:class{capture(){}},sidecar}};
+  vm.runInNewContext(fs.readFileSync(appFile,'utf8'),sandbox);
+  await settle();
+  return {el,timers,requests,calls,switches,sidecar,get callbacks(){return callbacks;}};
+}
+
+if(scenario==='supported_success') {
+  const f=await start({navigate:async()=>receipt()});
+  await f.callbacks.open('1');
+  assert.deepEqual(f.calls,[['original-source',37]]);
+  assert.equal(f.switches.length,0);assert.equal(f.el('error').hidden,true);
+} else if(scenario==='unsupported_fallback') {
+  const f=await start();const count=f.requests.length;
+  f.callbacks.select('1');await settle();assert.equal(f.requests.length,count);
+  await f.callbacks.open('1');assert.equal(f.calls.length,0);
+  assert.equal(f.switches.length,1);assert.equal(f.switches[0][0],'original-source');
+  assert.equal(f.switches[0][1].openSidePanel,false);
+  assert.equal('stepIndex' in f.switches[0][1],false);assert.equal(f.el('error').hidden,false);
+} else if(scenario==='sdk_rejection') {
+  const f=await start({navigate:async()=>{throw Error('native paging failed');}});
+  await f.callbacks.open('1');assert.equal(f.switches.length,0);assert.equal(f.el('error').hidden,false);
+} else if(scenario==='malformed_receipt') {
+  for(const bad of [{...receipt(),ok:false},{...receipt(),conversationId:'wrong'},
+    {...receipt(),startStepIndex:38},{...receipt(),receipt:'ok-only'},
+    {...receipt(),requestId:''},{...receipt(),paneSequence:0},{}]) {
+    const f=await start({navigate:async()=>bad});await f.callbacks.open('1');
+    assert.equal(f.el('error').hidden,false);assert.equal(f.switches.length,0);
+  }
+} else if(scenario==='timeout') {
+  const f=await start({navigate:()=>new Promise(()=>{})});
+  const pending=f.callbacks.open('1');await settle();
+  const timeout=[...f.timers.values()].find(t=>t.delay===6000);assert(timeout);timeout.fn();
+  await pending;assert.equal(f.el('error').hidden,false);assert.equal(f.switches.length,0);
+  assert.equal([...f.timers.values()].some(t=>t.delay===6000),false);
+} else if(scenario==='unverified_source') {
+  for(const bad of [{...target(),mappingVerified:false},{...target(),nativeTurnStartStepIndex:'37'},
+    {...target(),nativeTurnStartStepIndex:-1},{...target(),sourceConversationId:'../wrong'}]) {
+    const f=await start({source:()=>bad,navigate:async()=>receipt()});await f.callbacks.open('1');
+    assert.equal(f.calls.length,0);assert.equal(f.switches.length,0);assert.equal(f.el('error').hidden,false);
+  }
+} else if(scenario==='superseded_source') {
+  const old=deferred();const f=await start({source:id=>id==='old'?old.promise:target('new-source',71),
+    navigate:async(cid,step)=>receipt(cid,step)});
+  const first=f.callbacks.open('old');await settle();await f.callbacks.open('new');
+  old.resolve(target());await first;assert.deepEqual(f.calls,[['new-source',71]]);
+} else if(scenario==='late_old_failure') {
+  const old=deferred();const f=await start({source:id=>target(id==='old'?'old-source':'new-source'),
+    navigate:cid=>cid==='old-source'?old.promise:Promise.resolve(receipt(cid))});
+  const first=f.callbacks.open('old');await settle();await f.callbacks.open('new');
+  old.reject(Error('stale failure'));await first;assert.equal(f.el('error').hidden,true);
+} else if(scenario==='conversation_change') {
+  const old=deferred();const f=await start({source:()=>old.promise,navigate:async()=>receipt()});
+  const pending=f.callbacks.open('1');await settle();f.sidecar.conversationId='unrelated-conversation';
+  old.resolve(target());await pending;assert.equal(f.calls.length,0);assert.equal(f.switches.length,0);
+} else if(scenario==='unrelated_conversation_late_failure') {
+  const old=deferred();const f=await start({navigate:()=>old.promise});
+  const pending=f.callbacks.open('1');await settle();
+  f.sidecar.conversationId='unrelated-conversation';
+  old.reject(Error('obsolete failure from the previous conversation'));
+  await pending;assert.equal(f.el('error').hidden,true);assert.equal(f.switches.length,0);
+} else throw Error('Unknown scenario');
+console.log(JSON.stringify({scenario,pass:true,scope:'controlled frontend contract, not actual navigation'}));

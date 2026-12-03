@@ -4,7 +4,7 @@ These tests exercise the published CLI, filesystem protocol and public service
 error boundaries without modifying feature sources. All fixture text is invented.
 Real conversations, screenshots, backups, and local evidence must stay outside Git.
 
-Build a release binary, then run (Python 3.10+, standard library; Node 22 for
+Build a release binary, then run (Python 3.12+, standard library; Node 22 for
 the service diagnostic fault-injection contract):
 
 ```powershell
@@ -39,7 +39,7 @@ root; workspace configuration cannot redirect them. Migration tests cover backup
 hash verification, conflicts, retry receipts and configuration updates. Directory
 alias tests accept a legitimate root alias and reject child aliases escaping it.
 
-The current suite discovers 103 Python tests plus 5 Rust public-API tests. Hosted
+The current suite discovers 126 Python tests plus 5 Rust public-API tests. Hosted
 CI explicitly skips 19 installed-SDK tests (13 SidecarHttp + 6 DiagnosticHttp);
 those must run locally. Counts describe coverage, not a passing result: consult
 the exact-head run and private acceptance report for failures and real-app gates.
@@ -47,6 +47,12 @@ Five synthetic offline-candidate tests check strict compression streams and
 refusal of unknown PE/security metadata, protected-region mutation and relocation
 overlap. They neither require vendor binaries nor execute a candidate. Private
 static binary/source audits and scratch rollback rehearsals stay outside Git.
+Ten caller fixtures check capability fallback, correlated native ACKs, invalid
+sources/receipts, timeouts and conversation/request races. Thirteen transaction
+tests use only invented opaque files under isolated temporary directories. They
+cover interruption/recovery, live-owner refusal, unknown updates, damaged backups,
+ancestor aliases, lock exclusion, candidate-independent recovery and backup history.
+They never execute a candidate or call the real host apply/rollback CLI.
 
 `acceptance-matrix.md` tracks specification coverage and required manual evidence.
 The real-app checklist is separate from automated results: CLI success does not
