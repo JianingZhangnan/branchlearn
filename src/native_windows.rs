@@ -1,7 +1,7 @@
 //! Windows UIA companion. This executable is separate from the Hook executable:
 //! UIAutomation/COM are never loaded on the Stop path. No host/SDK mutation,
 //! injected JS, keyboard shortcuts, composer writes, or left Sidebar actions.
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context, Result};
 #[path = "native_input.rs"]
 mod native_input;
 use branchlearn::navigation::{self, SourceTarget, TimelineMapping};
@@ -223,7 +223,6 @@ impl Identity {
 }
 struct Uia {
     api: IUIAutomation,
-    root: IUIAutomationElement,
     identity: Identity,
 }
 impl Uia {
@@ -236,12 +235,16 @@ impl Uia {
             tuning.SetConnectionTimeout(1200)?;
             tuning.SetTransactionTimeout(1200)?;
         }
-        let root = unsafe { api.ElementFromHandle(hwnd)? };
-        Ok(Self {
-            api,
-            root,
-            identity,
-        })
+        Ok(Self { api, identity })
+    }
+    fn root(&self) -> Result<IUIAutomationElement> {
+        // Chromium may replace its accessibility provider during split reflow.
+        // A proxy retained from before the layout change can stay permanently
+        // unavailable. Reacquire from the SAME verified native window on every
+        // observation; the existing bounded poll discards failed samples.
+        self.identity.check(false)?;
+        unsafe { self.api.ElementFromHandle(self.identity.hwnd) }
+            .context("reacquire bound AGY accessibility root")
     }
     fn find(
         &self,
@@ -251,7 +254,8 @@ impl Uia {
     ) -> Result<Vec<IUIAutomationElement>> {
         let wanted = wanted.into();
         let condition = unsafe { self.api.CreatePropertyCondition(property, &wanted)? };
-        let array = unsafe { parent.FindAll(TreeScope_Descendants, &condition)? };
+        let array = unsafe { parent.FindAll(TreeScope_Descendants, &condition) }
+            .context("read fresh accessibility descendants")?;
         let len = unsafe { array.Length()? };
         ensure!(
             len <= 16000,
@@ -277,7 +281,7 @@ impl Uia {
     }
     fn document(&self, cid: &str) -> Result<IUIAutomationElement> {
         let docs: Vec<_> = self
-            .typed(&self.root, UIA_DocumentControlTypeId)?
+            .typed(&self.root()?, UIA_DocumentControlTypeId)?
             .into_iter()
             .filter(|e| cid_from_url(&value(e)).as_deref() == Some(cid))
             .collect();
@@ -338,10 +342,16 @@ impl Uia {
                     .is_ok_and(|t| t == UIA_ComboBoxControlTypeId || t == UIA_EditControlTypeId)
             })
             .map(|e| {
-                let v = value(&e);
-                (e, v)
+                // An unavailable provider is not an empty draft. Propagate
+                // staleness so the entire observation is reacquired/retried.
+                let property = unsafe { e.GetCurrentPropertyValue(UIA_ValueValuePropertyId) }
+                    .context("read native composer value")?;
+                let v = BSTR::try_from(&property)
+                    .context("native composer value is unavailable")?
+                    .to_string();
+                Ok((e, v))
             })
-            .collect();
+            .collect::<Result<_>>()?;
         ensure!(
             inputs.len() == 1,
             "multiple or unavailable native conversation inputs"
@@ -869,7 +879,8 @@ fn source_visible(uia: &Uia, cid: &str, question: &str) -> Result<SourceProof> {
         uia.api
             .CreatePropertyCondition(UIA_ControlTypePropertyId, &UIA_TextControlTypeId.0.into())?
     };
-    let texts = unsafe { doc.FindAllBuildCache(TreeScope_Descendants, &condition, &cache)? };
+    let texts = unsafe { doc.FindAllBuildCache(TreeScope_Descendants, &condition, &cache) }
+        .context("read fresh native user text snapshot")?;
     let count = unsafe { texts.Length()? };
     ensure!(count <= 16000, "native text exceeds observation budget");
     let (mut in_user, mut first, mut region) = (false, false, 0u32);
@@ -918,7 +929,8 @@ fn source_visible(uia: &Uia, cid: &str, question: &str) -> Result<SourceProof> {
         let mut ancestor = e.clone();
         let mut editable = false;
         for _ in 0..80 {
-            let ty = unsafe { ancestor.CurrentControlType()? };
+            let ty = unsafe { ancestor.CurrentControlType() }
+                .context("read native text ancestor type")?;
             if ty == UIA_EditControlTypeId || ty == UIA_ComboBoxControlTypeId {
                 editable = true;
                 break;
@@ -1193,7 +1205,7 @@ pub fn probe(hwnd: usize) -> Result<()> {
     let _apartment = Apartment::new()?;
     let uia = Uia::new(HWND(hwnd as *mut _))?;
     let mut buttons = vec![];
-    for e in uia.typed(&uia.root, UIA_ButtonControlTypeId)? {
+    for e in uia.typed(&uia.root()?, UIA_ButtonControlTypeId)? {
         let n = name(&e);
         if !(n.starts_with("Turn ") || n.contains("Pane") || n.contains("Sidebar")) {
             continue;
@@ -1206,7 +1218,7 @@ pub fn probe(hwnd: usize) -> Result<()> {
             "expandCollapse":unsafe {e.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId)}.is_ok()}));
     }
     let docs: Vec<_> = uia
-        .typed(&uia.root, UIA_DocumentControlTypeId)?
+        .typed(&uia.root()?, UIA_DocumentControlTypeId)?
         .iter()
         .filter_map(|e| cid_from_url(&value(e)))
         .collect();
@@ -1247,7 +1259,7 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
     uia.document(owner)?;
     let marker = format!("BranchLearn navigation {request}");
     wait(&uia, &mut guard, 3, || {
-        let markers = uia.named(&uia.root, &marker)?;
+        let markers = uia.named(&uia.root()?, &marker)?;
         ensure!(
             markers.len() == 1 && unsafe { markers[0].CurrentAutomationId()? } == "canvas",
             "requesting tree is not in the foreground AGY window"
@@ -1356,10 +1368,10 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
         // Verify again after the actual split reflow, never certify a source
         // that the restored tree covers. This also covers maximized starts.
         let final_proof = settled_source(&uia, &mut guard, cid, &target.question, 3, |_| {
-            ensure!(
-                uia.button(cid, "Restore Pane").is_err(),
-                "source is covered by maximized tree"
-            );
+            // Positive split-state proof: a stale/unavailable Restore Pane
+            // lookup must never be mistaken for evidence that it is absent.
+            uia.button(cid, "Maximize Pane")
+                .context("verify restored split layout")?;
             ensure!(
                 uia.inputs(cid)?[0].1 == *draft_before.as_ref().unwrap(),
                 "composer changed after restoring tree"
@@ -1385,8 +1397,8 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
         }
         (result, restore) => {
             json!({"state":"failed","ok":false,"requestId":request,"failedPhase":failed_phase,
-            "error":result.err().map(|e|e.to_string()).unwrap_or_else(||"layout restoration failed".into()),
-            "layoutRestored":restore.is_ok(),"restoreError":restore.err().map(|e|e.to_string())})
+            "error":result.err().map(|e|format!("{e:#}")).unwrap_or_else(||"layout restoration failed".into()),
+            "layoutRestored":restore.is_ok(),"restoreError":restore.err().map(|e|format!("{e:#}"))})
         }
     };
     output["inputObservation"] = guard.input.snapshot();
