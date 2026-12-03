@@ -84,10 +84,14 @@ if (scenario === 'reject_client_target') {
 } else if (scenario === 'input_classification_diagnostic') {
   const starting=nav.begin(data,context,target);bound();await starting;
   emit({state:'failed',error:'navigation cancelled: mouse wheel',failedPhase:'verify-position',layoutRestored:true,
-    inputObservation:{policy:'pointer-motion-allowed-v1',pointerMoves:18,intervention:'mouse-wheel'}});
+    inputObservation:{policy:'pointer-motion-allowed-v1',pointerMoves:18,intervention:'mouse-wheel',
+      sourceProofSamples:[{budgetMs:3000,attempts:2,validSamples:1,stableSamples:1,
+        readOrProofErrors:1,positionResets:0,elapsedMs:3001,totalSampleMs:2840,maxSampleMs:1550,complete:false}]}});
   await tick();const status=nav.status(data);
   assert.equal(status.phase,'verify-position');assert.equal(status.inputObservation.intervention,'mouse-wheel');
   assert.equal(status.inputObservation.pointerMoves,18);assert(status.error.includes('已取消'));close();
+  assert.equal(status.inputObservation.sourceProofSamples[0].attempts,2);
+  assert.equal(status.inputObservation.sourceProofSamples[0].complete,false);
 } else if (scenario === 'pause_default_and_client_override') {
   const starting = nav.begin({ ...data, diagnosticPauseMs: 10000, durationMs: 10000 }, context, target);
   bound(); await starting;
