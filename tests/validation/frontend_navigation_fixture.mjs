@@ -13,18 +13,22 @@ async function start(options={}) {
   const elements=new Map(),timers=new Map(),requests=[],calls=[],switches=[];
   let nextTimer=0,callbacks;
   const el=id=>{if(!elements.has(id))elements.set(id,{id,hidden:true,textContent:'',value:'',dataset:{},
-    listeners:{},addEventListener(name,fn){this.listeners[name]=fn;}});return elements.get(id);};
+    listeners:{},attributes:{},getAttribute(k){return this.attributes[k]??null;},
+    setAttribute(k,v){this.attributes[k]=v;},removeAttribute(k){delete this.attributes[k];},
+    addEventListener(name,fn){this.listeners[name]=fn;}});return elements.get(id);};
   class Graph {constructor(_,select,open){callbacks={select,open};}select(){}render(){}reset(){}focus(){}fit(){}zoom(){}}
   const ui='a'.repeat(16),sidecar={conversationId:'owner-conversation',getWorkspaceUris:async()=>[],
     ui:{toggleConversation:(...args)=>switches.push(args)},fetch:async(route,init)=>{
       const body=JSON.parse(init.body);requests.push({route,body});
       const value=route.endsWith('/tree')?{bound:true,nodes:[{id:'1',title:'Invented title'}],edges:[],revision:1,uiVersion:ui}:
-        route.endsWith('/sourceTarget')?await(options.source?.(body.nodeId)??target()):{};
+        route.endsWith('/sourceTarget')?await(options.source?.(body.nodeId)??target()):
+        await(options.api?.(route,body)??{});
       return {ok:true,json:async()=>value};
     }};
   if(options.navigate)sidecar.ui.navigateToStep=(...args)=>{calls.push(args);return options.navigate(...args);};
   const sandbox={console,URL,URLSearchParams,setTimeout:(fn,delay)=>{const id=++nextTimer;timers.set(id,{fn,delay});return id;},
-    clearTimeout:id=>timers.delete(id),document:{hidden:false,fullscreenElement:null,querySelector:()=>({content:ui}),
+    clearTimeout:id=>timers.delete(id),crypto:{getRandomValues:array=>{array.fill(17);return array;}},
+    document:{hidden:false,fullscreenElement:null,querySelector:selector=>selector==='h1'?el('h1'):({content:ui}),
       getElementById:el,querySelectorAll:()=>[]},location:{search:'',href:'plugin://fixture/ui/'+ui+'/'},
     window:{addEventListener(){},BranchLearnGraph:Graph,BranchLearnPaintDiagnostics:class{capture(){}},sidecar}};
   vm.runInNewContext(fs.readFileSync(appFile,'utf8'),sandbox);
@@ -32,7 +36,32 @@ async function start(options={}) {
   return {el,timers,requests,calls,switches,sidecar,get callbacks(){return callbacks;}};
 }
 
-if(scenario==='supported_success') {
+if(scenario.startsWith('native_')) {
+  let f;
+  const source={...target(),navigation:{nativeHelperAvailable:true}};
+  const r={ok:true,receipt:'native-uia-source-visible',requestId:'11'.repeat(16),
+    conversationId:'original-source',userStep:37,layoutRestored:true};
+  f=await start({source:()=>source,api:async(route,body)=>{
+    if(route.endsWith('/sourceNavigate')) return {state:'bound',requestId:body.requestId,sourceConversationId:'original-source'};
+    if(route.endsWith('/navigationStatus')) {
+      if(scenario==='native_unrelated_cid') f.sidecar.conversationId='unrelated-conversation';
+      const receipt=scenario==='native_bad_step'?{...r,userStep:38}:
+        scenario==='native_bad_restore'?{...r,layoutRestored:false}:r;
+      return {state:'complete',receipt};
+    }
+    return {};
+  }});
+  f.el('h1').setAttribute('aria-label','original heading label');
+  await f.callbacks.open('1');
+  assert.equal(f.calls.length,0);assert.equal(f.el('h1').getAttribute('aria-label'),'original heading label');
+  assert.equal(f.switches[0][0],'original-source');assert.equal(f.switches[0][1].openSidePanel,true);
+  if(['native_bad_step','native_bad_restore'].includes(scenario)) {
+    assert.equal(f.el('error').hidden,false);
+    assert(f.requests.some(req=>req.route.endsWith('/navigationCancel')));
+  } else if(scenario==='native_unrelated_cid') {
+    assert(f.requests.some(req=>req.route.endsWith('/navigationCancel')),'Unrelated CID must cancel pending native navigation');
+  } else assert.equal(f.el('error').hidden,true);
+} else if(scenario==='supported_success') {
   const f=await start({navigate:async()=>receipt()});
   await f.callbacks.open('1');
   assert.deepEqual(f.calls,[['original-source',37]]);

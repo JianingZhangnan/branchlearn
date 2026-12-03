@@ -43,6 +43,10 @@ private and unchanged; new evidence uses a separate date directory.
    right-panel restoration. CUA is an independent acceptance tool, never a
    runtime dependency. Preserve the original left Toggle Sidebar and remove
    the unrequested extra question-navigation overlay.
+   A successful jump must leave the source question actually visible: a maximized
+   tree becomes a split with the same tree tab; a split remains split. Cancellation
+   and failure restore the original layout. Never hide the result by maximizing
+   the tree again after success.
 6. Repeat sync/Hook; compare node, anchor and media counts/hashes; record timings.
 7. Review the actual PR head and publish only sanitized reproducible findings;
    rerun against changed heads. Do not merge either PR.

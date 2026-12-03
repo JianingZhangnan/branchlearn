@@ -7,6 +7,18 @@ import unittest
 
 
 class FrontendNavigation(unittest.TestCase):
+    def test_native_helper_correlates_receipt_and_restores_existing_heading(self):
+        self.run_scenario('native_success')
+
+    def test_native_helper_rejects_wrong_source_step(self):
+        self.run_scenario('native_bad_step')
+
+    def test_native_helper_rejects_unrestored_layout(self):
+        self.run_scenario('native_bad_restore')
+
+    def test_unrelated_conversation_cancels_pending_native_helper(self):
+        self.run_scenario('native_unrelated_cid')
+
     def run_scenario(self, scenario):
         root = Path(__file__).resolve().parents[2]
         plugin = Path(os.environ.get('BRANCHLEARN_PLUGIN_DIR', root / 'agy-plugin'))
