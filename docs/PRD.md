@@ -153,7 +153,7 @@ Q5（联合引用 Answer 2 与 1.1.1）──▶ Answer 3      ──▶ 按 LCA
   - 自动识别当前 AGY 活跃 `conversationId`，只读查询路由状态（未绑定时仅展示中央默认归档提示，不偷偷创建绑定），实时读取对应中央学习目录的 `.branchlearn/state.json` 与最新磁盘文件名并渲染交互式画布（平移、缩放、适配整树、定位最新节点）；
   - 实线边表示树状归属（`mount_parent`），虚线边表示联合引用（DAG 跨分支汇合边）；
   - **精简聚焦交互**：不提供问题/引用/回答正文预览，也不再双击打开 Obsidian；移除顶部冗余 header（保留下方主题名/`导入已有轮次`/`解除绑定`），主线节点同列自上而下竖排、追问向右侧展开（无方向切换按钮）；选中节点压缩为单行编辑（编号 pill + 唯一标题输入框 + `保存标题`），下方按钮改为 **“在 Obsidian 中打开”**，用于打开该节点当前实际的中央 Markdown 文件（中央 `archive_root` 可作为独立 Vault 在 Obsidian 打开，不迁回 FPKS，不谎称未注册路径可自动打开）；
-  - **原对话回跳**：双击节点触发回跳 AGY 原对话（单击仅选中并编辑标题），目标为复用 AGY 原生左侧时间线圆点机制定位到该节点对应的对话位置；明确**不修改 AGY 本体或 `sidecar_sdk`**（不重启宿主，早先修改 AGY 本体的补丁方案未获批准并已废弃）。Windows 下通过独立 UIA 辅助程序 `branchlearn-native.exe` 驱动原生时间线（正常双击无需把鼠标移入主窗口，定位期间保持目标窗口在前台；成功时最大化树变为左右分栏保留树页签并使原消息可见，正常鼠标移动不触发误取消，仅真实点击/滚轮/键盘/失焦时取消；切走前台不抢焦点，待同一原窗口返回前台后安全恢复原布局）；在 [Spec 06](spec/06-phase1-ui-and-navigation-revision.md) 基线 `d74ed81`（UI `a93007cf17fa9ba2`）及最小修复 `b1e0e9f78849c6e546dde15c79ba23dfd28f968e`（`5b31d3c`）下已完成 UI 紧凑化、`13/13` 节点逐个双击、四类真实干扰取消恢复、`externalPointerMoves=880` 正常纯鼠标移动闭环以及 `6.2` 原 `0x80040201` stale UIA 路径重抓与分栏复核（跨会话与纯图片无文字问题按既有限制区分）；macOS / Linux 暂无该辅助程序，回退切换回原对话并明确提示精确轮次定位暂不可用；
+  - **原对话回跳**：双击节点触发回跳 AGY 原对话（单击仅选中并编辑标题），目标为复用 AGY 原生左侧时间线圆点机制定位到该节点对应的对话位置；明确**不修改 AGY 本体或 `sidecar_sdk`**（不重启宿主，早先修改 AGY 本体的补丁方案未获批准并已废弃）。Windows 下通过独立 UIA 辅助程序 `branchlearn-native.exe` 驱动原生时间线（正常双击无需把鼠标移入主窗口，定位期间保持目标窗口在前台；成功时最大化树变为左右分栏保留树页签并使原消息可见，正常鼠标移动不触发误取消，仅真实点击/滚轮/键盘/失焦时取消；切走前台不抢焦点，待同一原窗口返回前台后安全恢复原布局）；在 [Spec 06](spec/06-phase1-ui-and-navigation-revision.md) 基线 `d74ed81`（UI `a93007cf17fa9ba2`）、历史 `b1e0e9f78849c6e546dde15c79ba23dfd28f968e`（`5b31d3c`）与最终合入源 `ab63b70fda88bb6b6f5571e98141c1c315cff591`（仅共享 composer 发现对象并现场重读最终 draft 实时值）下，已完成 UI 紧凑化、`13/13` 节点逐个双击、四类真实干扰取消恢复、`externalPointerMoves=880` 正常纯鼠标移动闭环以及 `6.2` 原 `0x80040201` stale UIA 路径两次实机通过（跨会话与纯图片无文字问题按既有限制区分）；macOS / Linux 暂无该辅助程序，回退切换回原对话并明确提示精确轮次定位暂不可用；
   - 面板内提供一键“开启并导入已有轮次”入口，无需手改 JSON 或输入任意目标目录，直接按全局中央 `archive_root` 的项目/会话子目录归档。
 
 ### 5.7 索引总览与多对话融合（P1 + P2）
@@ -183,7 +183,7 @@ Q5（联合引用 Answer 2 与 1.1.1）──▶ Answer 3      ──▶ 按 LCA
   - 块级极简骨架匹配器 + 公式字节级无损校验 + 块尾统一外挂分支行（Tier 1）；
   - 统一 LCA 树/DAG 编号器 + 改名感知解析器 + `_index.md` 自动生成；
   - AGY `Stop` Hook 接入 + `branchlearn import` 离线回放工具 + 一键安装脚本；
-  - **AGY 侧栏唯一对话树插件**：复用原 `conversation-tree` 画布原地替换为纯 Quote Tree / DAG 视图（移除旧 Fork 副模式、问题/回答预览、冗余顶部 header 与双击打开 Obsidian；主线竖排+追问横展、单行改名与“在 Obsidian 中打开”中央笔记），支持热刷新、一键以中央默认路径开启，以及双击回跳 AGY 原对话（Windows 通过独立 `branchlearn-native.exe` 实现，按 [Spec 06](spec/06-phase1-ui-and-navigation-revision.md) 完成 `13/13`、纯鼠标移动与 `b1e0e9f` stale UIA 重抓核验），最终只保留一个插件。
+  - **AGY 侧栏唯一对话树插件**：复用原 `conversation-tree` 画布原地替换为纯 Quote Tree / DAG 视图（移除旧 Fork 副模式、问题/回答预览、冗余顶部 header 与双击打开 Obsidian；主线竖排+追问横展、单行改名与“在 Obsidian 中打开”中央笔记），支持热刷新、一键以中央默认路径开启，以及双击回跳 AGY 原对话（Windows 通过独立 `branchlearn-native.exe` 实现，按 [Spec 06](spec/06-phase1-ui-and-navigation-revision.md) 完成 `13/13`、纯鼠标移动、stale UIA 最小修复及最终源 `ab63b70` 实时 draft 保护），最终只保留一个插件。
 - **Phase 2（双向对话树 & 公式内链增强）**：
   - `branchlearn fork <node_id>`：调用 AGY `ConversationService` 从树节点反向开启干净新对话；
   - `mathjax4-pagella` 配套 `\qlink{id}{expr}` 宏支持（Tier 3 可选锚点样式）；
@@ -195,4 +195,4 @@ Q5（联合引用 Answer 2 与 1.1.1）──▶ Answer 3      ──▶ 按 LCA
 1. **真实长对话回放**：用本机真实的群论学习对话 `transcript_full.jsonl` 执行 `branchlearn import`，全部 `@[Quote]` 节点准确挂载、手写图片完整入库、**零个 LaTeX 公式损坏**。
 2. **实时 Hook 静默运行**：连续 5 轮以上混合提问（无引用 / 单引用 / 联合引用 / 公式引用），AI 风格零变化、Hook 平均端到端耗时 **`< 15ms`**。
 3. **改名与幂等验证**：手动在外部文件管理器或 AGY 侧栏树中改名 `1.1.md` → `1.1 标题.md` 后继续追问，新节点正确挂接且双链全部可用；重复运行同步/Hook 零重复文件、零重复链接。
-4. **AGY 内置树状视图、中央归档与唯一插件验证**：在 AGY 侧栏（Aux Pane）打开唯一的对话树插件，能实时看到主线竖排、追问横向展开（节点互不遮挡、连线不穿越节点文字且可辨识，允许联合引用线正常交叉）的树与虚线边，顶部去 header 且单行内联改名、默认中央 `archive_root` 开启、按钮 **“在 Obsidian 中打开”** 真实可见中央笔记、以及双击回跳 AGY 原对话；基线 `d74ed81`（UI `a93007cf17fa9ba2`）及 `b1e0e9f78849c6e546dde15c79ba23dfd28f968e`（`5b31d3c`）已通过 UI 修订、独立中央 Vault 真实打开、`13/13` 真实节点逐个双击、四类真实干扰取消恢复、正常纯鼠标移动闭合（`externalPointerMoves=880`）以及真实节点 `6.2` 原 `0x80040201` stale UIA 路径重抓与分栏复核（跨会话、纯图片无文字提问、macOS/Linux 与原 Hook `< 15ms` / `Stop` 计时按已知限制保留），且 `~/.gemini/config/plugins/` 下不存在重复的对话树插件。
+4. **AGY 内置树状视图、中央归档与唯一插件验证**：在 AGY 侧栏（Aux Pane）打开唯一的对话树插件，能实时看到主线竖排、追问横向展开（节点互不遮挡、连线不穿越节点文字且可辨识，允许联合引用线正常交叉）的树与虚线边，顶部去 header 且单行内联改名、默认中央 `archive_root` 开启、按钮 **“在 Obsidian 中打开”** 真实可见中央笔记、以及双击回跳 AGY 原对话；基线 `d74ed81`（UI `a93007cf17fa9ba2`）、`b1e0e9f78849c6e546dde15c79ba23dfd28f968e`（`5b31d3c`）与最终合入源 `ab63b70fda88bb6b6f5571e98141c1c315cff591`（仅共享 composer 发现对象并现场重读最终 draft 实时值）已通过 UI 修订、独立中央 Vault 真实打开、`13/13` 真实节点逐个双击、四类真实干扰取消恢复、正常纯鼠标移动闭合（`externalPointerMoves=880`）以及真实节点 `6.2` 原 `0x80040201` stale UIA 路径两次实机通过（跨会话、纯图片无文字提问、macOS/Linux 与原 Hook `< 15ms` / `Stop` 计时按已知限制保留），且 `~/.gemini/config/plugins/` 下不存在重复的对话树插件。
