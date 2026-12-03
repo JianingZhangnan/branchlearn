@@ -29,7 +29,7 @@
   - 匹配时仅在内存副本做字符归一化，绝不改写原公式源码；分支双链统一外挂在命中块正下方（`> ↳ [[...|id]]`），写盘前校验数学定界符切片字节零变化。
   - 对话上传的图片/手写稿自动按 SHA-256 去重拷贝至 `<session_dir>/assets/`，以 `![[assets/...]]` 嵌入问题区。
 - **精简侧栏、改名不断链 & 解绑保留身份**：
-  - AGY 侧栏移除冗余顶部 header 与正文预览，按“主线根节点竖排、追问横向展开”展示树/DAG；支持单行内联改名（将 `1.1.md` 改为 `1.1 标题.md`，按 `node_id` 与 Frontmatter 兜底识别同步双链）、点击 **“在 Obsidian 中打开”** 打开中央归档 Markdown 文件，以及双击树节点跳回 AGY 原对话（详见 [Spec 06 快照](docs/spec/06-phase1-ui-and-navigation-revision.md#5-当前验收与证据快照d74ed81--d5b0705)）。
+  - AGY 侧栏移除冗余顶部 header 与正文预览，按“主线根节点竖排、追问横向展开”展示树/DAG；支持单行内联改名（将 `1.1.md` 改为 `1.1 标题.md`，按 `node_id` 与 Frontmatter 兜底识别同步双链）、点击 **“在 Obsidian 中打开”** 打开中央归档 Markdown 文件，以及双击树节点跳回 AGY 原对话（详见 [Spec 06 快照](docs/spec/06-phase1-ui-and-navigation-revision.md#5-当前验收与证据快照d74ed81--ab63b70)）。
   - `unbind` 会将对话记入 `disabled_conversations` 暂停自动捕获，同时**保留中央目录映射与全部笔记/图片**；再次 `bind` 时自动恢复并复用同一中央归档目录。
 
 ---
