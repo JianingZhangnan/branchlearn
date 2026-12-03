@@ -98,7 +98,7 @@ class BoundaryContract(CliContract):
         self.hook()
         self.assertFalse(self.out.exists())
 
-    def test_allowlist_directory_boundary_and_denylist(self):
+    def test_allowlist_activation_and_denylist_cannot_change_central_destination(self):
         allowed = self.root / 'allowed'
         blocked = allowed / 'blocked'
         self.configure(conversation_bindings={}, activation_mode='workspace_allowlist',
@@ -123,7 +123,9 @@ class BoundaryContract(CliContract):
         config = json.loads(self.config.read_text(encoding='utf-8'))
         self.assertIn(CID, config['conversation_bindings'])
         self.run_cli('unbind', CID)
-        self.assertNotIn(CID, json.loads(self.config.read_text(encoding='utf-8'))['conversation_bindings'])
+        paused = json.loads(self.config.read_text(encoding='utf-8'))
+        self.assertIn(CID, paused['disabled_conversations'])
+        self.assertEqual(paused['conversation_bindings'], config['conversation_bindings'])
 
     def test_multi_conversation_same_step_keeps_both(self):
         self.import_(turn(0, 'Aster', ROOT_TEXT))
@@ -179,7 +181,7 @@ class BoundaryContract(CliContract):
         self.hook()
         self.assertEqual(len(self.state()['nodes']), 2)
 
-    def test_config_env_over_workspace_over_global(self):
+    def test_workspace_config_cannot_override_explicit_or_global_archive_routing(self):
         self.write(turn(0, 'Aster', ROOT_TEXT))
         local = self.root / '.branchlearn.json'
         data = json.loads(self.config.read_text(encoding='utf-8'))
@@ -194,14 +196,15 @@ class BoundaryContract(CliContract):
         self.assertFalse((self.vault / 'local-topic').exists())
         del self.env['BRANCHLEARN_CONFIG']
         self.hook()
-        self.assertTrue((self.vault / 'local-topic').is_dir())
+        self.assertFalse((self.vault / 'local-topic').exists())
+        self.assertTrue((self.vault / 'global-topic').is_dir())
         local.unlink()
         self.hook()
         self.assertTrue((self.vault / 'global-topic').is_dir())
 
     def test_config_path_environment_expansion(self):
         self.env['BRANCHLEARN_TEST_VAULT'] = str(self.vault)
-        self.configure(vault_root='${BRANCHLEARN_TEST_VAULT}')
+        self.configure(archive_root='${BRANCHLEARN_TEST_VAULT}', vault_root=str(self.root / 'unused-project-vault'))
         self.write(turn(0, 'Aster', ROOT_TEXT))
         self.hook()
         self.assertEqual(len(self.state()['nodes']), 1)

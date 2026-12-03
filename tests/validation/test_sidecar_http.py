@@ -71,37 +71,56 @@ class SidecarHttp(CliContract):
             return response.status, response.read().decode('utf-8'), response.headers
 
     def test_all_note_routes_require_authentication(self):
-        for operation in ['tree', 'node', 'rename', 'bind', 'unbind', 'open']:
+        for operation in ['tree', 'rename', 'bind', 'unbind', 'sourceTarget']:
             with self.subTest(operation=operation):
                 status, body, _ = self.request('/api/branch/' + operation, {'conversationId': CID}, authorized=False)
                 self.assertEqual(status, 401)
                 self.assertNotIn(ROOT_TEXT, body)
 
     def test_note_routes_reject_get(self):
-        for operation in ['tree', 'node', 'rename', 'bind', 'unbind', 'open']:
+        for operation in ['tree', 'rename', 'bind', 'unbind', 'sourceTarget']:
             with self.subTest(operation=operation):
                 status, _, _ = self.request('/api/branch/' + operation, method='GET')
                 self.assertEqual(status, 405)
 
-    def test_unbound_tree_is_actionable(self):
-        self.configure(conversation_bindings={})
+    def test_paused_tree_is_actionable_without_arbitrary_directory_input(self):
+        self.configure(conversation_bindings={}, disabled_conversations=[CID])
         status, body, _ = self.request('/api/branch/tree', {'conversationId': CID})
         self.assertEqual(status, 200)
         result = json.loads(body)
         self.assertFalse(result['bound'])
-        self.assertTrue(result['suggestedDir'])
+        self.assertNotIn('suggestedDir', result)
+        _, html, _ = self.request('/', method='GET', authorized=False)
+        for removed in ['id="target"', 'id="question"', 'id="answer"', 'id="reveal"']:
+            self.assertNotIn(removed, html)
 
-    def test_binding_imports_then_node_preview_is_complete(self):
+    def test_unbound_tree_is_read_only_and_cannot_enable_development_chat(self):
+        self.configure(conversation_bindings={}, activation_mode='bound_only')
+        before = self.config.read_bytes()
+        for _ in range(2):
+            status, body, _ = self.request('/api/branch/tree', {'conversationId': CID})
+            self.assertEqual(status, 200)
+            self.assertFalse(json.loads(body)['bound'])
+        self.assertEqual(self.config.read_bytes(), before)
+        self.assertFalse(list(self.vault.rglob('state.json')))
+
+    def test_binding_imports_into_central_archive_and_source_target_contains_no_preview(self):
         self.configure(conversation_bindings={})
-        status, body, _ = self.request('/api/branch/bind', {'conversationId': CID, 'targetDir': str(self.out)})
+        status, body, _ = self.request('/api/branch/bind', {'conversationId': CID})
         self.assertEqual(status, 200, body)
+        self.out = Path(json.loads(body)['sessionDir'])
+        self.assertTrue(self.out.is_relative_to(self.vault))
         self.assertEqual(len(self.state()['nodes']), 1)
-        status, body, _ = self.request('/api/branch/node', {'conversationId': CID, 'nodeId': '1'})
+        status, body, _ = self.request('/api/branch/sourceTarget', {'conversationId': CID, 'nodeId': '1'})
         self.assertEqual(status, 200, body)
         result = json.loads(body)
-        self.assertEqual(result['answerPreview'], ROOT_TEXT)
-        self.assertIn('synthetic question', result['question'])
-        self.assertTrue(result['obsidianUri'].startswith('obsidian://open?'))
+        self.assertEqual(result['sourceConversationId'], CID)
+        self.assertEqual(result['userStep'], 0)
+        self.assertEqual(result['assistantStep'], 1)
+        self.assertTrue(result['mappingVerified'])
+        for removed in ['question', 'quotes', 'answerPreview', 'obsidianUri', 'opened']:
+            self.assertNotIn(removed, result)
+        self.assertNotIn(ROOT_TEXT, body)
 
     def test_traversal_and_invalid_inputs_return_bounded_errors(self):
         for cid in ['../outside', '', 'a\nsecret', 'x' * 201]:
@@ -110,7 +129,7 @@ class SidecarHttp(CliContract):
             self.assertLess(len(body), 1500)
             self.assertNotIn(self.token, body)
         for node in ['../outside', '1/2', '0', '1..1']:
-            status, body, _ = self.request('/api/branch/node', {'conversationId': CID, 'nodeId': node})
+            status, body, _ = self.request('/api/branch/sourceTarget', {'conversationId': CID, 'nodeId': node})
             self.assertEqual(status, 400)
 
     def test_rename_rejects_invalid_titles_without_mutation(self):
@@ -121,29 +140,27 @@ class SidecarHttp(CliContract):
             self.assertEqual(status, 400, body)
             self.assertEqual(self.note('1').read_bytes(), before)
 
-    def test_obsidian_uri_preserves_spaces_in_renamed_note(self):
-        self.import_(turn(0, 'synthetic question', ROOT_TEXT))
-        self.run_cli('rename', self.out, '1', '中文 title+&')
-        status, body, _ = self.request('/api/branch/node', {'conversationId': CID, 'nodeId': '1'})
-        self.assertEqual(status, 200, body)
-        uri = json.loads(body)['obsidianUri']
-        raw = dict(pair.split('=', 1) for pair in urlsplit(uri).query.split('&'))
-        # Obsidian's actual URI handler decodes percent escapes, but treats '+'
-        # as a literal filename character. Verified in the real installed app.
-        self.assertEqual(unquote(raw['file']), 'topic/1 中文 title+&.md')
-        self.assertEqual(unquote(raw['vault']), self.vault.name)
+    def test_removed_node_preview_and_open_routes_are_unavailable(self):
+        self.import_(turn(0, 'fixture', ROOT_TEXT))
+        for operation in ['node', 'open']:
+            for method in ['GET', 'POST']:
+                status, body, _ = self.request('/api/branch/' + operation,
+                                               {'conversationId': CID, 'nodeId': '1'}, method=method)
+                self.assertIn(status, [404, 405])
+                self.assertNotIn(ROOT_TEXT, body)
+        _, script, _ = self.request('/app.js', method='GET', authorized=False)
+        for forbidden in ['api("node"', 'api("open"', 'obsidian://', '$("question")', '$("answer")']:
+            self.assertNotIn(forbidden, script)
+        self.assertIn('sourceTarget', script)
 
-    def test_obsidian_vault_uses_nearest_marker_without_matching_config(self):
-        self.import_(turn(0, 'synthetic question', ROOT_TEXT))
-        (self.vault / '.obsidian').mkdir()
-        for configured in ['', str(self.root / 'unrelated-vault')]:
-            with self.subTest(configured=bool(configured)):
-                self.configure(vault_root=configured, conversation_bindings={CID: str(self.out)})
-                status, body, _ = self.request('/api/branch/node', {'conversationId': CID, 'nodeId': '1'})
-                self.assertEqual(status, 200, body)
-                query = parse_qs(urlsplit(json.loads(body)['obsidianUri']).query)
-                self.assertEqual(query['vault'], [self.vault.name])
-                self.assertEqual(query['file'], ['topic/1.md'])
+    def test_bind_rejects_arbitrary_target_even_if_inside_central_root(self):
+        self.configure(conversation_bindings={})
+        config_before = self.config.read_bytes()
+        status, _, _ = self.request('/api/branch/bind',
+                                    {'conversationId': CID, 'targetDir': str(self.vault / 'arbitrary')})
+        self.assertEqual(status, 400)
+        self.assertEqual(self.config.read_bytes(), config_before)
+        self.assertFalse((self.vault / 'arbitrary').exists())
 
     def test_static_resources_have_correct_mime_and_loadable_payloads(self):
         for route, mime in [('/', 'text/html'), ('/app.js', 'application/javascript'),

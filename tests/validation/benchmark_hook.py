@@ -36,7 +36,7 @@ def benchmark(binary, count, temp_parent=None, vault_parent=None):
         compact = transcript.with_name('transcript.jsonl')
         compact.write_text('', encoding='utf-8')
         config = root / 'config.json'
-        config.write_text(json.dumps(dict(enabled=True, vault_root=str(vault), activation_mode='bound_only',
+        config.write_text(json.dumps(dict(enabled=True, archive_root=str(vault), vault_root=str(vault), activation_mode='bound_only',
                                           conversation_bindings={CID: 'topic'})), encoding='utf-8')
         env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), BRANCHLEARN_CONFIG=str(config),
                    BRANCHLEARN_HOME=str(home / '.branchlearn'), BRANCHLEARN_AGY_HOME=str(home / '.gemini/antigravity'))

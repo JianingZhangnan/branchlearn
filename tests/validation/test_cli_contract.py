@@ -45,7 +45,7 @@ class CliContract(unittest.TestCase):
         self.configure()
 
     def configure(self, **overrides):
-        data = dict(enabled=True, vault_root=str(self.vault), activation_mode='bound_only',
+        data = dict(enabled=True, archive_root=str(self.vault), vault_root=str(self.vault), activation_mode='bound_only',
                     conversation_bindings={CID: 'topic'})
         data.update(overrides)
         self.config.write_text(json.dumps(data), encoding='utf-8')
@@ -277,12 +277,17 @@ class CliContract(unittest.TestCase):
             self.hook(terminationReason=reason)
             self.assertFalse((self.out / '.branchlearn/state.json').exists())
 
-    def test_disabled_config_and_unbound_do_not_write(self):
+    def test_disabled_unbound_and_explicitly_paused_conversation_do_not_write(self):
         self.write(turn(0, 'start', ROOT_TEXT))
         self.configure(enabled=False)
         self.hook()
         self.assertFalse(self.out.exists())
         self.configure(conversation_bindings={})
+        before = self.config.read_bytes()
+        self.hook()
+        self.assertFalse(list(self.vault.rglob('state.json')))
+        self.assertEqual(self.config.read_bytes(), before)
+        self.configure(conversation_bindings={}, disabled_conversations=[CID])
         self.hook()
         self.assertFalse(self.out.exists())
 
@@ -307,7 +312,11 @@ class CliContract(unittest.TestCase):
         before = digest_files(self.out)
         self.run_cli('unbind', CID)
         self.assertEqual(digest_files(self.out), before)
-        self.assertNotIn(CID, json.loads(self.config.read_text(encoding='utf-8')).get('conversation_bindings', {}))
+        paused = json.loads(self.config.read_text(encoding='utf-8'))
+        self.assertIn(CID, paused['conversation_bindings'])
+        self.assertIn(CID, paused['disabled_conversations'])
+        self.hook()
+        self.assertEqual(digest_files(self.out), before)
 
     def test_rebuild_uses_numeric_order_and_current_titles(self):
         entries = []

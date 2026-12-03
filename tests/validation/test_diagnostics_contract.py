@@ -136,7 +136,7 @@ class DiagnosticHttp(SidecarHttp):
         self.assertEqual(status, 400)
         self.assertNotIn(self.token, json.dumps(result))
 
-    def test_old_bundle_http_and_stale_detail_never_qualify(self):
+    def test_old_bundle_http_and_stale_title_never_qualify(self):
         self.import_(turn(0, 'fixture', ROOT_TEXT))
         _, active = self.diagnostic('start', nodeId='1')
         status, body, _ = self.request('/api/branch/rename',
@@ -146,10 +146,8 @@ class DiagnosticHttp(SidecarHttp):
         self.assertEqual(status, 200)
         tree = json.loads(body)
         observation = tree['diagnostics']
-        status, body, _ = self.request('/api/branch/node', dict(
-            conversationId=CID, nodeId='1', diagnosticObservationId=observation['observationId']))
-        self.assertEqual(status, 200)
-        node = json.loads(body)
+        node = next(node for node in tree['nodes'] if node['id'] == '1')
+        node['diagnosticNode'] = dict(version=node['diagnosticVersion'], stateVersion=observation['stateVersion'])
 
         def stamp(text):
             value = 2166136261

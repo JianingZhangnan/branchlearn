@@ -4,6 +4,12 @@ This is the coverage map. Head-specific results and remaining gates are recorded
 in PR reviews and private local evidence. Coverage alone does not establish passing
 acceptance. Public reports use sample aliases and aggregate counts.
 
+The 2026-12-03 user changes supersede the original preview, double-click Obsidian,
+and project/Vault archive requirements. New acceptance requires a central archive,
+no question/quote/answer preview, and exact native AGY source navigation. Existing
+storage/math/media and source identity requirements remain. Old evidence stays
+private and unchanged; new evidence uses a separate date directory.
+
 | Specification | Automated contract / review scope | Required local evidence |
 | --- | --- | --- |
 | PRD US1, Spec03 | normal Stop only; exact `{}`/exit 0 on success, malformed input and failure; no model instructions; complete final answer | five actual AGY turns, Hook logs and timings |
@@ -13,9 +19,9 @@ acceptance. Public reports use sample aliases and aggregate counts.
 | US7, Spec03 | full transcript precedence/fallback; final_only/concat_visible; tool-only/incomplete turn; metadata mention boundaries | real import turn/answer/quote/media inventory, source hashes |
 | US8, Spec01 | natural numeric order; index summaries; escaped Mermaid labels; live filenames; parent/conversation schema | Obsidian navigation, rendering and graph |
 | Spec02 | eight blocks; precise/normalized/cross-block/ambiguous/fallback match; append order; math bytes and body preservation | real formulas byte slices and Obsidian rendering |
-| Spec04 config | env/workspace/global precedence; bindings; allow/deny boundaries; Windows case/slashes; expansions; disabled | isolated routing tests; no development conversation capture |
+| Revised config/archive | configurable central root; automatic stable project/session destinations; workspace configuration cannot override global routing; explicit legacy-binding migration; Windows aliases and path containment | inventory, backup, dry-run plan, conflict protection, copy/hash verification, atomic global binding switch; original transcript/ordinary notes/private old evidence preserved |
 | Spec04 storage | same/cross-conversation idempotence; process contention; lock timeout; atomic write review; log rotation; partial-publication and case-rename recovery; preserve edits after interruption | duplicate sync/hook hashes; fault/concurrency logs |
-| US9/10, Spec05 | authenticated POST routes; missing token; no Fork RPC; only one plugin; startup/read/rename/bind/open failures; Vault detection and Obsidian space/delimiter encoding | CUA sidebar, resource-version adoption, bind-import, preview, pan/zoom/fit/latest, merge highlight, rename, hot refresh <500ms with observer overhead, double-click Obsidian |
+| Revised US9/10, Spec05 | authenticated metadata/source routes; no removed preview/Obsidian side effects; one plugin; single/double click separation; no arbitrary archive directory input | CUA resource adoption, auto bind/import, pan/zoom/fit/latest, merge highlight and rename; exact native AGY source position for old/deep/latest/cross-conversation nodes; input draft preserved |
 | Spec04 deploy | backup and merge unrelated hooks; custom targets; conflicting plugins; doctor; portable scripts and release packages | predeploy manifest and rollback copies; live doctor; Windows/macOS/Linux CI |
 | PRD performance | native release process wall time, successful new turn separate from no-op; no network/LLM dependencies | mean <15ms cold process to durable files; fixture size, n, p50/p95/max |
 
@@ -25,13 +31,19 @@ acceptance. Public reports use sample aliases and aggregate counts.
 2. Deploy one plugin and Hook, preserve unrelated entries, run doctor; capture sidebar.
 3. Bind the selected learning conversation from the sidebar with import enabled;
    compare every completed turn, quote source, answer byte sequence and attachment.
-4. Perform new no-Quote, single-Quote, multi-Quote, formula-Quote, rename-follow-up
-   turns through AGY UI, recording native transcript steps and resulting node IDs.
-5. Check node preview, solid/merge dashed edges, source highlighting, fit/latest,
-   hot refresh, external rename, double-click opening the correct Obsidian note.
+4. Reuse the existing six mixed learning rounds and 13 nodes; send no additional
+   learning questions. Preserve transcript hashes and original source identities.
+5. Verify preview and raw Markdown removal, solid/merge dashed edges, source
+   highlighting, fit/latest and title editing. Double-click must navigate the
+   native AGY conversation to the actual source user step, with draft preserved.
+   A conversation-only switch, guessed URI, API success or UI automation used as
+   the product implementation does not pass exact-position acceptance.
 6. Repeat sync/Hook; compare node, anchor and media counts/hashes; record timings.
 7. Review the actual PR head and publish only sanitized reproducible findings;
    rerun against changed heads. Do not merge either PR.
+8. Confirm the central archive root is absent from AGY workspaces, model context
+   attachments and prompt additions. CI uses an isolated configurable root and
+   never creates the machine's Windows default archive directory.
 
 ## Sample selection
 
