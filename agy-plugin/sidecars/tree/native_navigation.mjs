@@ -31,7 +31,11 @@ export class NativeNavigation {
   configureDiagnosticPause(data) {
     if (!Number.isInteger(data.durationMs) || data.durationMs < 0 || data.durationMs > 10000)
       throw new Error("Invalid native diagnostic pause");
-    this.diagnosticPause = data.durationMs === 0 ? null : {
+    if (data.durationMs === 0) {
+      this.clearDiagnosticPause(data.conversationId);
+      return { enabled: false, once: true };
+    }
+    this.diagnosticPause = {
       conversationId: data.conversationId, nodeId: data.nodeId,
       durationMs: data.durationMs, expiresEpochMs: Date.now() + 60000,
     };
