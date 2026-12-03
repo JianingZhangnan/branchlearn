@@ -39,10 +39,14 @@ root; workspace configuration cannot redirect them. Migration tests cover backup
 hash verification, conflicts, retry receipts and configuration updates. Directory
 alias tests accept a legitimate root alias and reject child aliases escaping it.
 
-The current suite discovers 94 Python tests plus 5 Rust public-API tests. Hosted
+The current suite discovers 103 Python tests plus 5 Rust public-API tests. Hosted
 CI explicitly skips 19 installed-SDK tests (13 SidecarHttp + 6 DiagnosticHttp);
 those must run locally. Counts describe coverage, not a passing result: consult
 the exact-head run and private acceptance report for failures and real-app gates.
+Five synthetic offline-candidate tests check strict compression streams and
+refusal of unknown PE/security metadata, protected-region mutation and relocation
+overlap. They neither require vendor binaries nor execute a candidate. Private
+static binary/source audits and scratch rollback rehearsals stay outside Git.
 
 `acceptance-matrix.md` tracks specification coverage and required manual evidence.
 The real-app checklist is separate from automated results: CLI success does not

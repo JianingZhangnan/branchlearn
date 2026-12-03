@@ -50,6 +50,58 @@ class CentralArchive(CliContract):
         self.assertEqual(self.config.read_bytes(), before)
         self.assertEqual(list(outside.iterdir()), [])
 
+    def test_uncreated_central_root_below_root_alias(self):
+        physical = self.root / 'physical-archive-parent'
+        physical.mkdir()
+        alias = self.root / 'archive-parent-alias'
+        self.directory_alias(alias, physical)
+        archive = alias / 'new-archive'
+        self.configure(archive_root=str(archive), conversation_bindings={})
+        target = archive / 'new-session'
+        self.run_cli('bind', CID, target)
+        self.write(turn(0, 'new root through alias', ROOT_TEXT))
+        self.hook()
+        self.assertTrue((physical / 'new-archive/new-session/.branchlearn/state.json').is_file())
+
+    def test_dangling_archive_alias_rejects_without_binding(self):
+        physical = self.root / 'temporary-alias-target'
+        physical.mkdir()
+        alias = self.root / 'dangling-archive'
+        self.directory_alias(alias, physical)
+        physical.rmdir()
+        self.configure(archive_root=str(alias), conversation_bindings={})
+        before = self.config.read_bytes()
+        result = self.run_cli('bind', CID, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.config.read_bytes(), before)
+        self.assertFalse(physical.exists())
+
+    def test_alias_parent_traversal_cannot_write_back_to_project(self):
+        project = self.root / 'ordinary-project'
+        nested = project / 'nested'
+        nested.mkdir(parents=True)
+        alias = self.vault / 'shortcut'
+        self.directory_alias(alias, nested)
+        self.configure(conversation_bindings={})
+        before = self.config.read_bytes()
+        result = self.run_cli('bind', CID, alias / '..' / 'escape', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.config.read_bytes(), before)
+        self.assertEqual(list(nested.iterdir()), [])
+        self.assertFalse((project / 'escape').exists())
+        self.assertFalse((self.vault / 'escape').exists())
+
+    def test_file_component_parent_traversal_rejects_without_binding(self):
+        regular_file = self.vault / 'ordinary-user-file'
+        regular_file.write_bytes(b'Preserve ordinary bytes')
+        self.configure(conversation_bindings={})
+        before = self.config.read_bytes()
+        result = self.run_cli('bind', CID, regular_file / '..' / 'new-session', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.config.read_bytes(), before)
+        self.assertEqual(regular_file.read_bytes(), b'Preserve ordinary bytes')
+        self.assertFalse((self.vault / 'new-session').exists())
+
     def resolve(self, cid=CID, *workspaces):
         args = ['resolve', cid]
         for item in workspaces:
