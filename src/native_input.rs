@@ -54,7 +54,11 @@ unsafe extern "system" fn mouse(code: i32, wparam: WPARAM, lparam: LPARAM) -> LR
             }
             let own = event.flags & LLMHF_INJECTED != 0
                 && event.dwExtraInfo == state.tag
-                && state.own.try_lock().is_ok_and(|mut expected| {
+                // All holders only read/write this tiny in-memory record. None
+                // performs I/O, UIA calls or waits while holding it. Reliable
+                // synchronization prevents finish_click polling from turning
+                // an owned event into a spurious user-intervention event.
+                && state.own.lock().is_ok_and(|mut expected| {
                     let Some(click) = expected.as_mut() else {
                         return false;
                     };
