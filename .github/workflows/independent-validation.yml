@@ -1,0 +1,39 @@
+name: Independent Phase 1 CLI contracts
+permissions:
+  contents: read
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main, phase1/validation]
+jobs:
+  cli-contracts:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build native CLI
+        run: cargo build --release --locked
+      - name: Concurrent producer error boundaries
+        run: cargo test --locked --test producer_contract
+      - name: Native input classification without desktop input
+        run: cargo test --locked --test native_input_contract
+      - name: Run independent contracts
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            export BRANCHLEARN_BIN="$GITHUB_WORKSPACE/target/release/branchlearn.exe"
+          else
+            export BRANCHLEARN_BIN="$GITHUB_WORKSPACE/target/release/branchlearn"
+          fi
+          python -m unittest discover -s tests/validation -p 'test_*.py' -v

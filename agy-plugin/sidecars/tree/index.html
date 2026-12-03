@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="branchlearn-ui-version" content="__BRANCHLEARN_UI_VERSION__" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="frame-src 'none'; child-src 'none'; object-src 'none'; base-uri 'none'"
+    />
+    <title>对话树 · BranchLearn</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/graph.css" />
+    <script src="/preload.js"></script>
+    <!-- Match the installed AGY plugin:// bridge: classic scripts avoid module CORS checks on its custom scheme. -->
+    <script defer src="/layout.js"></script>
+    <script defer src="/graph.js"></script>
+    <script defer src="/diagnostics.js"></script>
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <div id="branchlearn-app" aria-label="对话树">
+      <section id="empty" hidden>
+        <div class="empty-icon">⑃</div>
+        <h2>把思路留成一棵树</h2>
+        <p id="archive-message">归档统一保存在中央学习目录。</p>
+        <form id="bind-form">
+          <button type="submit" class="primary">开启并导入已有轮次</button>
+        </form>
+      </section>
+      <main id="bound" hidden>
+        <div class="topic">
+          <span id="topic"></span
+          ><button id="import-history" class="quiet">导入已有轮次</button
+          ><button id="unbind" class="quiet" title="解除当前会话绑定，保留笔记">
+            解除绑定
+          </button>
+        </div>
+        <section
+          class="canvas-shell"
+          id="canvas-shell"
+          aria-label="引用知识树画布"
+        >
+          <div class="toolbar" role="toolbar" aria-label="画布控制">
+            <button id="fit" title="适配整树">⊡</button
+            ><button id="latest" title="定位最新节点">◎</button
+            ><button id="zoom-in" title="放大">＋</button
+            ><button id="zoom-out" title="缩小">−</button
+            ><button id="fullscreen" title="全屏树视图">⛶</button>
+          </div>
+          <svg
+            id="canvas"
+            tabindex="0"
+            role="img"
+            aria-label="实线为树归属，虚线为联合引用"
+          >
+            <g id="viewport"></g>
+          </svg>
+          <div class="legend">
+            <span>── 树归属</span><span>┄┄ 联合引用</span>
+          </div>
+          <p id="no-nodes" hidden>
+            下一轮完整回答结束后，第一片叶子会出现在这里。
+          </p>
+        </section>
+        <section id="detail" hidden aria-label="节点标题">
+          <form id="rename-form">
+            <span id="node-id" class="pill"></span>
+            <label class="sr-only" for="node-name">节点标题</label
+            ><input
+              id="node-name"
+              placeholder="添加节点标题"
+              maxlength="180"
+            /><button type="submit">保存标题</button>
+          </form>
+          <div class="actions">
+            <button id="open">在 Obsidian 中打开</button>
+          </div>
+        </section>
+      </main>
+      <div id="error" role="alert" hidden></div>
+    </div>
+  </body>
+</html>

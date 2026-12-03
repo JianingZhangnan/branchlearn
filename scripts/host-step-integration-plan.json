@@ -1,0 +1,146 @@
+{
+  "format": 1,
+  "reviewOnly": true,
+  "productCapabilityDelivered": false,
+  "deploymentAuthorized": false,
+  "automaticInstallerProvided": false,
+  "baseline": {
+    "electronLanguageServerCL": "1033035865",
+    "electronPackageVersion": "2.37.0",
+    "electronLanguageServerBuilt": "2026-11-30",
+    "languageServerSha256": "777e6d1cce5c93a9802d6dd47d708e330bbe1526cbc0b6a57db2b3cc0bf3023c",
+    "frontendSha256": "110e74988a8684d678b77d2bdea5ac2c49da0759a1cf051761ad05000af613a6",
+    "sdkVersion": "1.0.0",
+    "sdkPreloadSha256": "93fb4816c9b37e4ebbac965090db32e096aea5b475031a40c03f012797e4e3fc",
+    "appAsarSha256": "7781b2aa00300902a2a3e2e5f6722eedc32216c290f426b47b767c7ce8c08e5f",
+    "electronExeSha256": "924dd2271ef753c736c416b0d33ad3a179f7fc995511ffbf4b658b7db9258cfb",
+    "observedAuthenticode": {
+      "languageServer": "NotSigned; PE security directory offset=0,size=0",
+      "electron": "NotSigned; PE security directory offset=0,size=0",
+      "scope": "These exact local files only; no assertion about vendor release/package integrity or other versions"
+    },
+    "excludedInstalledCLI": {
+      "version": "1.5.22",
+      "exeSha256": "8e631bf61272f62311feae6e02bb4981e086b1186a460d05c9e11959090a5fe3",
+      "frontendSha256": "1de3598e166228ceb8bd93c38342e646e82c93aab444ffe3030a384ac191ca3d",
+      "proposalApplies": false
+    },
+    "sdkFileHashes": {
+      "esm_resolver.js": "0e1ff29f63e4521f90cd87c657b7411b31efa3201f5e5ed4ba7480f0072ef1e0",
+      "index.mjs": "bb1d69c7737e726533f124af13eb88694922c1c07a75ce6a378278af50dd972c",
+      "package.json": "1838d70086683c34671423724eb99508652776c0d38a38a149d3316d19de565c",
+      "preload.js": "93fb4816c9b37e4ebbac965090db32e096aea5b475031a40c03f012797e4e3fc",
+      "register_loader.js": "beb791fec75cb7490ea3e622a21191ef666f48d1a082332ea85a6f70043e2d0a"
+    }
+  },
+  "packaging": {
+    "electronEntry": "%LOCALAPPDATA%/Programs/antigravity/resources/app.asar:dist/main.js",
+    "languageServerSelector": "app.asar:dist/languageServer.js lines91-94; packaged uses process.resourcesPath/bin/language_server.exe; CODEIUM_LANGUAGE_SERVER_BIN is only a non-packaged fallback",
+    "frontendEntry": "Electron opens WINDOW_ORIGIN:languageServerPort/; embedded index.html loads /main.js",
+    "frontendStorage": {
+      "container": "%LOCALAPPDATA%/Programs/antigravity/resources/bin/language_server.exe",
+      "zipStartByte": 189077534,
+      "zipEndExclusiveByte": 195379319,
+      "mainJsLocalZipHeaderByte": 189227161,
+      "mainJsUncompressedBytes": 13237691,
+      "zipCompressionMethod": 8,
+      "warning": "Fixed-range candidate research preserves the entire ZIP length, all entry offsets and compressed/uncompressed sizes. Only the bridge main.js stream and its two CRC fields change; no pointer/length table is patched. Exact raw baseline and all constraints are revalidated."
+    },
+    "sdkSource": "third_party/jetski/cortex/sidecars/sidecar_sdk.go; SidecarManager.maybeInstallSidecarSDK/installSidecarSDK symbols exist in the known LS",
+    "sdkLiteral": {
+      "container": "language_server.exe",
+      "offset": 181424182,
+      "bytes": 15040,
+      "occurrences": 1
+    },
+    "sdkInstalledPath": "%USERPROFILE%/.gemini/antigravity/lib/node_modules/sidecar_sdk/preload.js",
+    "sdkServing": "Installed sidecar_sdk/index.mjs reads preload.js once at module load into PRELOAD_JS and serves that cached string on /preload.js. Renderer reload alone does not reload that process cache.",
+    "sdkMaterializationLimit": "Embedded bytes and installer symbols are verified. Exact overwrite/version-detection behavior is not established from Go source; a disk-only SDK patch is not a supported persistent integration."
+  },
+  "sourceChanges": [
+    {
+      "target": "frontend main.js UOc",
+      "change": "Add action only inside existing iframe source-window validation; reuse IR normal conversation switch; no composer/context calls"
+    },
+    {
+      "target": "frontend main.js xxd",
+      "change": "Instance registration plus native h_a focus/visible viewport; propagate opaque request ticket R -> A.current -> O -> N; guard stale work before scroll; receipt after native scroll/highlight initiation"
+    },
+    {
+      "target": "embedded SDK preload.js",
+      "change": "ui.navigateToStep(conversationId,startStepIndex) Promise; correlated parent-only receipt; bounded timeout and listener cleanup"
+    }
+  ],
+  "candidateFilesChangedByProperUpstreamBuild": [
+    "%LOCALAPPDATA%/Programs/antigravity/resources/bin/language_server.exe (contains both rebuilt frontend ZIP and SDK literal)",
+    "%USERPROFILE%/.gemini/antigravity/lib/node_modules/sidecar_sdk/preload.js (materialized SDK; must verify exact adopted hash)"
+  ],
+  "filesNotRequiredToChange": [
+    "Antigravity.exe",
+    "resources/app.asar",
+    "agy.exe",
+    "conversation transcripts",
+    "composer drafts",
+    "archive configuration",
+    "workspace/project files"
+  ],
+  "integrationBlocker": "A workspace-only fixed-range candidate is now constructible for this one baseline using parser-proven comment removal, AST equality, same-length SDK and legal exact-capacity DEFLATE. It is NOT executed, installed, supported by the vendor or accepted as delivered navigation. Actual host startup, SDK adoption, draft/context preservation and navigation still require independent QA and separate deployment approval. Unknown versions/layouts/insufficient space stop the builder.",
+  "futureControlledDeploymentSequence": [
+    "QA coordinates an exclusive maintenance window with all host/CLI owners; preserves unsent drafts through normal host state handling; no forced kill or concurrent replacement.",
+    "Re-read all baseline hashes and CL, including package and SDK. Refuse any unknown version. Record process/resource paths privately; this proposal cannot be reused for CLI1.5.22.",
+    "Review a matching source-built host or this exact fixed-range candidate with PE/Go-integrity/ZIP/AST/semantic/rollback receipts. manage-host-candidate.py defaults to read-only dry-run; actual apply/rollback/recover require explicit action and full candidate SHA AFTER separate approval. No deployment action is authorized by the feature implementation request.",
+    "Before any authorized replacement, back up the exact LS, complete sidecar_sdk directory and baseline manifest to a private existing-workspace directory. Hash-verify every backup and restoration target; retain original bytes. Back up/read-only hash Electron exe and app.asar as unchanged controls.",
+    "With all affected owners stopped normally, stage the approved LS on the same volume, verify its hash, then replace only the known resource binary. Let supported SDK materialization run, or perform separately approved SDK deployment; verify the full SDK manifest and actual served /preload.js. Restart only the affected sidecar process normally to clear PRELOAD_JS cache.",
+    "On controlled restart verify CL, served main.js and SDK hashes, renderer adoption, same/cross-conversation drafts/context, deep paged scroll/highlight receipt and focused-pane behavior. A static GET or controlled fixture alone does not establish adoption or actual draft preservation.",
+    "Any missing receipt, changed draft, version mismatch, SDK overwrite, updater interference or page-load failure triggers rollback, not an acceptance exception."
+  ],
+  "rollbackSequence": [
+    "Stop affected owners normally in the same coordinated maintenance window; do not overwrite running files or restore while other sessions write.",
+    "Verify backups against baseline hashes. Stage and restore the exact original LS and complete SDK directory, preserving unrelated user config/transcripts/drafts. Never delete generated archives as part of host rollback.",
+    "Verify on-disk original hashes and unchanged Electron/app.asar controls, then restart normally. Confirm original served main.js/preload hashes and original conversation/draft state. Keep backups and receipts privately until QA confirms rollback.",
+    "If an updater changed the baseline, stop automatic rollback and reconcile that version separately; do not overwrite newer vendor files with an old baseline."
+  ],
+  "realHostAcceptanceOutstanding": [
+    "Independent review/approval of matching built artifact or exact fixed-range candidate; actual host startup unexecuted",
+    "actual renderer adopts exact bridge version",
+    "deep history same/cross conversation native target position",
+    "real draft/context preservation",
+    "multi-pane policy in actual layout; installer/caller independent review and isolated fault regression"
+  ],
+  "offlineFixedRangeCandidate": {
+    "builder": "scripts/build-host-fixed-range-candidate.py",
+    "sourcePreparation": "scripts/prepare-host-fixed-range.mjs",
+    "dryRun": "scripts/host-candidate-dryrun.py",
+    "scope": "Only ignored .local-check/fixed-range-host-candidate artifacts; no installed or running-file mutation",
+    "baselineBytes": 215160320,
+    "candidateSha256": "2756d17c175561d5cb127ea3b236e3a7dc61cfac22412740c1f93fd6922203f1",
+    "peLayoutUnchanged": true,
+    "zipEntries": 548,
+    "unrelatedEntryHashesUnchanged": 547,
+    "goIntegrityMetadataAndProtectedRanges": "must be byte-identical, no checksum rewriting",
+    "removedComments": "parser recognized; all line terminators retained; exact AST equality; removed license notices retained verbatim in private sidecar receipt",
+    "actualDeploymentAuthorized": false,
+    "sdkPreloadSha256": "a1db294f5bf312f74dfc27944f7a92a5c3431154ef4461064c492dde26f68489",
+    "frontendSha256": "07e0bce418a3437564be2af92c8e78a8bbe9da8eb46ca24b8876b20fa5a2a104"
+  },
+  "installerTool": {
+    "path": "scripts/manage-host-candidate.py",
+    "transactionEngine": "scripts/host_install_transaction.py",
+    "defaultAction": "dry-run",
+    "actions": [
+      "dry-run",
+      "apply",
+      "rollback",
+      "recover"
+    ],
+    "separateActualDeploymentApprovalRequired": true,
+    "actualApplyExecuted": false,
+    "confirmCandidateRequired": "Full pinned SHA for every mutating action",
+    "stateDirectory": "%USERPROFILE%/.branchlearn/host-adapter/110e7498",
+    "journal": "%USERPROFILE%/.branchlearn/host-adapter/110e7498/journal.json",
+    "backupFiles": 8,
+    "replacementTargets": 2,
+    "restartPolicy": "Tool never starts/stops any owner. Incomplete journal/unknown bytes/owners refuse restartAllowed. QA must maintain exclusive normal-shutdown window.",
+    "rollbackHistory": "Completed rollback is archived with all backups before a fresh approved apply; committed apply is idempotent."
+  }
+}

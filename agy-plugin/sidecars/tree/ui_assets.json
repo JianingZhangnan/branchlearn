@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "files": [
+    "index.html",
+    "styles.css",
+    "graph.css",
+    "layout.js",
+    "graph.js",
+    "app.js",
+    "diagnostics.js",
+    "main.mjs",
+    "branch_service.mjs",
+    "native_navigation.mjs",
+    "paint_diagnostics.mjs",
+    "ui_version.mjs",
+    "package.json"
+  ]
+}
