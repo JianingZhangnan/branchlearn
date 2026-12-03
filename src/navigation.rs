@@ -26,6 +26,7 @@ pub struct SourceTarget {
     pub native_turn_start_step_index: u64,
     pub mapping_verified: bool,
     pub timeline_mappings: Vec<TimelineMapping>,
+    pub question_unique: bool,
     #[serde(skip_serializing)]
     pub question: String,
 }
@@ -123,6 +124,18 @@ pub fn target(session: &Path, node_id: &str, mode: &str) -> Result<SourceTarget>
     if mappings.is_empty() {
         bail!("source user input is not a visible native turn");
     }
+    // Count complete questions across all distinct inputs, including pending
+    // ones. A loose canonical form makes uniqueness more conservative.
+    let question_identity = normalize(&turn.question_clean);
+    let question_unique = !question_identity.is_empty()
+        && inputs
+            .values()
+            .filter(|(_, _, content, _)| {
+                normalize(&transcript::extract_question(content.as_str().unwrap_or("")).1)
+                    == question_identity
+            })
+            .count()
+            == 1;
     Ok(SourceTarget {
         source_conversation_id: node.conversation_id.clone(),
         user_step: node.user_step,
@@ -130,6 +143,7 @@ pub fn target(session: &Path, node_id: &str, mode: &str) -> Result<SourceTarget>
         native_turn_start_step_index: node.user_step,
         mapping_verified: true,
         timeline_mappings: mappings,
+        question_unique,
         question: turn.question_clean.clone(),
     })
 }

@@ -1115,6 +1115,11 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
         phase = "native-turn";
         emit(json!({"state":"progress","requestId":request,"phase":phase}))?;
         let live = LiveObserver::new(&uia, cid, &label)?;
+        // A leading attachment can put question text below the section start.
+        // Require the ENTIRE exact user question, full-transcript uniqueness,
+        // and the exact target's live state. Repeated/short asks retain start.
+        let unique_full_question =
+            target.question_unique && navigation::normalize(&target.question).chars().count() >= 6;
         let already_positioned = source_visible(&uia, cid, &target.question)
             .is_ok_and(|p| p.exact_user_bubble && p.at_native_start);
         let method = uia.invoke(cid, &label, &mut guard, false)?;
@@ -1123,7 +1128,7 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
         let positioned = wait(&uia, &mut guard, 7, || {
             let proof = source_visible(&uia, cid, &target.question)?;
             ensure!(
-                live.saw(&label) || proof.exact_user_bubble && proof.at_native_start && target_current(&uia,cid,&label)?,
+                live.saw(&label) || proof.exact_user_bubble && (proof.at_native_start || unique_full_question) && target_current(&uia,cid,&label)?,
                 "waiting for native announcement or selected target with exact user-bubble position"
             );
             Ok(proof)
@@ -1134,7 +1139,10 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
         let stable = source_visible(&uia, cid, &target.question)?;
         let selected = target_current(&uia, cid, &label)?;
         ensure!(
-            live.saw(&label) || stable.exact_user_bubble && stable.at_native_start && selected,
+            live.saw(&label)
+                || stable.exact_user_bubble
+                    && (stable.at_native_start || unique_full_question)
+                    && selected,
             "native target changed before source position stabilized"
         );
         ensure!(
@@ -1149,7 +1157,9 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
             json!({"ok":true,"receipt":"native-uia-source-visible","requestId":request,"conversationId":cid,
             "userStep":target.user_step,"ordinal":mapping.ordinal,"total":mapping.total,"method":method,
             "targetCurrent":selected,"positionProof":if live.saw(&label){"fresh-native-announcement-and-source"}
-                else if already_positioned {"already-positioned-exact-user-bubble"} else {"exact-user-bubble-at-native-start"}}),
+                else if stable.at_native_start && already_positioned {"already-positioned-exact-user-bubble"}
+                else if stable.at_native_start {"exact-user-bubble-at-native-start"}
+                else {"unique-full-user-question-and-current-turn"}}),
         )
     })();
     // A dead sidecar/stdout must not skip cleanup of an owned right-pane change.
