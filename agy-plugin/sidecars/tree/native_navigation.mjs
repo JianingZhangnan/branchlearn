@@ -77,7 +77,7 @@ export class NativeNavigation {
           const event = JSON.parse(line);
           if (event.requestId !== job.requestId) throw new Error("helper-request-mismatch");
           if (event.state === "progress") {
-            if (job.state !== "bound" || !["source-conversation", "expose-timeline", "native-turn", "verify-position", "restore-layout"].includes(event.phase))
+            if (job.state !== "bound" || !["source-conversation", "expose-timeline", "native-turn", "verify-position", "restore-layout", "verify-final-position"].includes(event.phase))
               throw new Error("helper-progress-invalid");
             job.phase = event.phase;
           } else if (event.state === "bound") {

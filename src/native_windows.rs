@@ -11,16 +11,19 @@ use std::{
     time::{Duration, Instant},
 };
 use windows::{
-    core::{BSTR, PWSTR},
+    core::{BSTR, PCWSTR, PWSTR},
     Win32::{
-        Foundation::{CloseHandle, FILETIME, HANDLE, HWND, POINT, RECT},
+        Foundation::{
+            CloseHandle, FILETIME, HANDLE, HWND, POINT, RECT, WAIT_ABANDONED, WAIT_OBJECT_0,
+        },
         System::{
             Com::{
                 CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
                 COINIT_MULTITHREADED,
             },
             Threading::{
-                GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+                CreateMutexW, GetProcessTimes, OpenProcess, QueryFullProcessImageNameW,
+                ReleaseMutex, WaitForSingleObject, PROCESS_NAME_WIN32,
                 PROCESS_QUERY_LIMITED_INFORMATION,
             },
         },
@@ -113,6 +116,36 @@ struct Identity {
     pid: u32,
     created: u64,
     process: Process,
+}
+struct WindowLease(HANDLE);
+impl WindowLease {
+    fn acquire(identity: &Identity) -> Result<Self> {
+        let key = format!(
+            "Local\\BranchLearn.NativeNavigation.{}.{}.{:x}",
+            identity.pid, identity.created, identity.hwnd.0 as usize
+        );
+        let wide: Vec<u16> = key.encode_utf16().chain(Some(0)).collect();
+        let handle = unsafe { CreateMutexW(None, false, PCWSTR(wide.as_ptr()))? };
+        let outcome = unsafe { WaitForSingleObject(handle, 0) };
+        if outcome != WAIT_OBJECT_0 {
+            unsafe {
+                if outcome == WAIT_ABANDONED {
+                    let _ = ReleaseMutex(handle);
+                }
+                let _ = CloseHandle(handle);
+            }
+            anyhow::bail!("native window has another navigation owner or an interrupted owner");
+        }
+        Ok(Self(handle))
+    }
+}
+impl Drop for WindowLease {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = ReleaseMutex(self.0);
+            let _ = CloseHandle(self.0);
+        }
+    }
 }
 impl Identity {
     fn capture(hwnd: HWND) -> Result<Self> {
@@ -558,6 +591,21 @@ fn parse_turn_label(label: &str) -> Option<(usize, usize)> {
     let (a, b) = (a.parse::<usize>().ok()?, b.parse::<usize>().ok()?);
     (a > 0 && a <= b).then_some((a, b))
 }
+fn target_current(uia: &Uia, cid: &str, label: &str) -> Result<bool> {
+    let element = uia.button(cid, label)?;
+    let properties = unsafe { element.CurrentAriaProperties()? }.to_string();
+    if properties
+        .split(';')
+        .filter_map(|p| p.split_once('='))
+        .any(|(key, value)| key.trim() == "current" && value.trim() == "true")
+    {
+        return Ok(true);
+    }
+    Ok(unsafe {
+        element.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId)
+    }
+    .is_ok_and(|p| unsafe { p.CurrentIsSelected() }.is_ok_and(|v| v.as_bool())))
+}
 
 // Native N() announces this exact string only after historical page resolution,
 // scrollIntoView, and native highlight. Subscribe BEFORE invocation: an old
@@ -661,29 +709,79 @@ impl Drop for LiveObserver {
         }
     }
 }
-fn source_visible(uia: &Uia, cid: &str, question: &str) -> Result<RECT> {
-    let expected: String = navigation::normalize(question).chars().take(80).collect();
+#[derive(Clone)]
+struct SourceProof {
+    rect: RECT,
+    exact_user_bubble: bool,
+    at_native_start: bool,
+}
+fn exact_text(text: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    text.nfkc()
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+fn near_native_start(uia: &Uia, element: &IUIAutomationElement, r: RECT) -> bool {
+    let Ok(walker) = (unsafe { uia.api.ControlViewWalker() }) else {
+        return false;
+    };
+    let mut current = element.clone();
+    for _ in 0..80 {
+        if let Ok(scroll) = unsafe {
+            current.GetCurrentPatternAs::<IUIAutomationScrollPattern>(UIA_ScrollPatternId)
+        } {
+            if unsafe { scroll.CurrentVerticallyScrollable() }.is_ok_and(|v| v.as_bool()) {
+                if let Ok(viewport) = rect(&current) {
+                    let distance = r.top - viewport.top;
+                    // Native N places the section 16 CSS px from the top;
+                    // user-bubble padding fits within this 96 CSS px band.
+                    let band = unsafe { GetDpiForWindow(uia.identity.hwnd) }.max(96) as i32;
+                    return distance >= 0
+                        && distance <= band.min((viewport.bottom - viewport.top) / 3)
+                        && r.bottom <= viewport.bottom;
+                }
+            }
+        }
+        match unsafe { walker.GetParentElement(&current) } {
+            Ok(parent) => current = parent,
+            Err(_) => break,
+        }
+    }
+    false
+}
+fn source_visible(uia: &Uia, cid: &str, question: &str) -> Result<SourceProof> {
+    let full = exact_text(question);
     ensure!(
-        expected.chars().count() >= 6,
-        "source question lacks verifiable visible text"
+        !full.is_empty(),
+        "image-only source questions cannot yet be verified"
     );
+    let expected: String = navigation::normalize(question).chars().take(80).collect();
+    let short = expected.chars().count() < 6;
     let doc = uia.document(cid)?;
     let doc_rect = rect(&doc)?;
+    let input = uia.inputs(cid)?;
+    let input_rect = rect(&input[0].0)?;
+    // The rail is hidden again after restoring the right split. The native
+    // composer bounds still identify this single conversation's content lane.
     let rails: Vec<_> = uia
         .named(&doc, "Conversation turns")?
         .into_iter()
         .filter(|e| visible(e) && uia.is_native(e, cid))
         .collect();
-    ensure!(rails.len() == 1, "native content viewport is ambiguous");
-    let content_left = rect(&rails[0])?.right;
-    let input = uia.inputs(cid)?;
-    let input_top = rect(&input[0].0)?.top;
-    let mut matches = vec![];
+    ensure!(rails.len() <= 1, "native content viewport is ambiguous");
+    let content_left = if let Some(rail) = rails.first() {
+        rect(rail)?.right
+    } else {
+        input_rect.left
+    };
     let cache = unsafe { uia.api.CreateCacheRequest()? };
     unsafe {
         cache.AddProperty(UIA_NamePropertyId)?;
         cache.AddProperty(UIA_BoundingRectanglePropertyId)?;
         cache.AddProperty(UIA_IsOffscreenPropertyId)?;
+        cache.AddProperty(UIA_AriaRolePropertyId)?;
     }
     let condition = unsafe {
         uia.api
@@ -692,11 +790,32 @@ fn source_visible(uia: &Uia, cid: &str, question: &str) -> Result<RECT> {
     let texts = unsafe { doc.FindAllBuildCache(TreeScope_Descendants, &condition, &cache)? };
     let count = unsafe { texts.Length()? };
     ensure!(count <= 16000, "native text exceeds observation budget");
-    // Native Markdown may split formatting into adjacent Text leaves. Collect
-    // only on-screen text in visual reading order, outside every input/sidecar.
+    let (mut in_user, mut first, mut region) = (false, false, 0u32);
     let mut visible_text = vec![];
+    let mut matches: Vec<SourceProof> = vec![];
     for i in 0..count {
         let e = unsafe { texts.GetElement(i)? };
+        let raw = unsafe { e.CachedName()? }.to_string();
+        let role = unsafe { e.CachedAriaRole()? }.to_string();
+        // These native h5 markers are verified in the host source and real AX.
+        // A same word in an assistant response, quote, sidebar or editor is not
+        // user-message evidence. Track DOM order before filtering visibility.
+        if role == "heading" && ["You said", "Agent said"].contains(&raw.as_str()) {
+            if !uia.is_native(&e, cid) {
+                continue;
+            }
+            in_user = raw == "You said";
+            first = in_user;
+            if in_user {
+                region += 1;
+            }
+            continue;
+        }
+        if !in_user || raw.trim().is_empty() {
+            continue;
+        }
+        let is_first = first;
+        first = false;
         if unsafe { e.CachedIsOffscreen()?.as_bool() } {
             continue;
         }
@@ -706,13 +825,11 @@ fn source_visible(uia: &Uia, cid: &str, question: &str) -> Result<RECT> {
             || r.top < doc_rect.top + 60
             || r.bottom > doc_rect.bottom - 35
             || r.left < content_left
-            || r.bottom > input_top
+            || r.bottom > input_rect.top
         {
             continue;
         }
-        let n = unsafe { e.CachedName()? }.to_string();
-        let n = navigation::normalize(&n);
-        if n.is_empty() || !uia.is_native(&e, cid) {
+        if !uia.is_native(&e, cid) {
             continue;
         }
         let walker = unsafe { uia.api.ControlViewWalker()? };
@@ -735,49 +852,84 @@ fn source_visible(uia: &Uia, cid: &str, question: &str) -> Result<RECT> {
         if editable {
             continue;
         }
-        visible_text.push((r, n));
-    }
-    visible_text.sort_by_key(|(r, _)| (r.top, r.left));
-    for (i, (r, text)) in visible_text.iter().enumerate() {
-        let mut joined = text.clone();
-        let mut end = *r;
-        for (next, fragment) in visible_text.iter().skip(i + 1).take(60) {
-            if joined.contains(&expected) {
-                break;
+        let exact = is_first && exact_text(&raw) == full;
+        let aligned = exact && near_native_start(uia, &e, r);
+        if short {
+            // Full exact plain user bubble, never substring matching short words.
+            if exact {
+                matches.push(SourceProof {
+                    rect: r,
+                    exact_user_bubble: true,
+                    at_native_start: aligned,
+                });
             }
-            if next.top - r.top > 260 {
-                break;
+        } else {
+            let normalized = navigation::normalize(&raw);
+            if !normalized.is_empty() {
+                visible_text.push((r, normalized, region, exact, aligned));
             }
-            joined.push_str(fragment);
-            end = *next;
         }
-        if joined
-            .find(&expected)
-            .is_some_and(|offset| offset < text.len())
-        {
-            // Count the actual starting Text leaf only. Earlier unrelated
-            // leaves must not manufacture duplicate matches for the same span.
-            matches.push(RECT {
-                left: r.left.min(end.left),
-                top: r.top,
-                right: r.right.max(end.right),
-                bottom: r.bottom.max(end.bottom),
-            });
+    }
+    if !short {
+        // Keep the native user section identity while joining formatting leaves.
+        // Only the actual first matching leaf anchors a match, not prior text.
+        for (i, (r, text, section, exact, aligned)) in visible_text.iter().enumerate() {
+            let mut joined = text.clone();
+            let mut end = *r;
+            for (next, fragment, next_section, _, _) in visible_text.iter().skip(i + 1).take(60) {
+                if joined.contains(&expected) {
+                    break;
+                }
+                if next_section != section || next.top - r.top > 260 {
+                    break;
+                }
+                joined.push_str(fragment);
+                end = *next;
+            }
+            if joined
+                .find(&expected)
+                .is_some_and(|offset| offset < text.len())
+            {
+                matches.push(SourceProof {
+                    rect: RECT {
+                        left: r.left.min(end.left),
+                        top: r.top,
+                        right: r.right.max(end.right),
+                        bottom: r.bottom.max(end.bottom),
+                    },
+                    exact_user_bubble: *exact,
+                    at_native_start: *aligned,
+                });
+            }
+        }
+    }
+    matches.dedup_by(|a, b| {
+        a.rect.left == b.rect.left
+            && a.rect.top == b.rect.top
+            && a.rect.right == b.rect.right
+            && a.rect.bottom == b.rect.bottom
+    });
+    if matches.len() > 1 {
+        // Repeated short prompts can coexist on screen. The selected native
+        // turn must be the unique complete user bubble at the native start.
+        let aligned: Vec<_> = matches
+            .iter()
+            .filter(|p| p.exact_user_bubble && p.at_native_start)
+            .cloned()
+            .collect();
+        if aligned.len() == 1 {
+            return Ok(aligned[0].clone());
         }
     }
     ensure!(
         !matches.is_empty(),
-        "waiting for actual source question in the native viewport"
+        "waiting for actual source user question in the native viewport"
     );
-    // Repeated text elsewhere in the same viewport is ambiguous, not success.
-    matches.dedup_by(|a, b| {
-        a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom
-    });
     ensure!(
         matches.len() == 1,
-        "source question is ambiguous in the current viewport"
+        "source user question is ambiguous in the current viewport"
     );
-    Ok(matches[0])
+    Ok(matches.remove(0))
 }
 
 #[derive(Default)]
@@ -848,7 +1000,7 @@ impl Layout {
         }
         Ok(())
     }
-    fn restore(&mut self, uia: &Uia, cid: &str, guard: &mut Guard) -> Result<()> {
+    fn restore(&mut self, uia: &Uia, cid: &str, guard: &mut Guard, success: bool) -> Result<()> {
         uia.identity.check(false)?;
         if self.hidden {
             // If the user has already reopened the right pane, do not close it
@@ -865,7 +1017,9 @@ impl Layout {
             }
             self.hidden = false;
         }
-        if self.restored_maximize {
+        // On success the original message must remain visible beside the tree.
+        // Only failure/cancellation restores an originally maximized tree.
+        if self.restored_maximize && !success {
             if uia.button(cid, "Restore Pane").is_ok() {
                 self.restored_maximize = false;
                 return Ok(());
@@ -905,6 +1059,7 @@ pub fn probe(hwnd: usize) -> Result<()> {
             continue;
         }
         buttons.push(json!({"name":n,"visible":visible(&e),"rect":box_json(rect(&e)?),
+            "ariaProperties":unsafe {e.CurrentAriaProperties()}.map(|s|s.to_string()).unwrap_or_default(),
             "invoke":unsafe {e.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)}.is_ok(),
             "legacy":unsafe {e.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(UIA_LegacyIAccessiblePatternId)}.is_ok()}));
     }
@@ -927,6 +1082,7 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
     let target = navigation::target(session, node_id, &config.answer_capture_mode)?;
     let mut guard = Guard::new();
     let uia = Uia::new(unsafe { GetForegroundWindow() })?;
+    let _lease = WindowLease::acquire(&uia.identity)?;
     uia.identity.check(true)?;
     uia.document(owner)?;
     let marker = format!("BranchLearn navigation {request}");
@@ -945,11 +1101,13 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
     let cid = &target.source_conversation_id;
     let mut layout = Layout::default();
     let mut phase = "source-conversation";
-    let result = (|| -> Result<Value> {
+    let mut draft_before = None;
+    let mut result = (|| -> Result<Value> {
         emit(json!({"state":"progress","requestId":request,"phase":phase}))?;
         wait(&uia, &mut guard, 7, || uia.document(cid))?;
         let before = uia.inputs(cid)?;
         let draft = before[0].1.clone();
+        draft_before = Some(draft.clone());
         phase = "expose-timeline";
         emit(json!({"state":"progress","requestId":request,"phase":phase}))?;
         layout.hide(&uia, cid, &mut guard)?;
@@ -957,22 +1115,30 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
         phase = "native-turn";
         emit(json!({"state":"progress","requestId":request,"phase":phase}))?;
         let live = LiveObserver::new(&uia, cid, &label)?;
+        let already_positioned = source_visible(&uia, cid, &target.question)
+            .is_ok_and(|p| p.exact_user_bubble && p.at_native_start);
         let method = uia.invoke(cid, &label, &mut guard, false)?;
         phase = "verify-position";
         emit(json!({"state":"progress","requestId":request,"phase":phase}))?;
         let positioned = wait(&uia, &mut guard, 7, || {
+            let proof = source_visible(&uia, cid, &target.question)?;
             ensure!(
-                live.saw(&label),
-                "waiting for native scroll/highlight announcement"
+                live.saw(&label) || proof.exact_user_bubble && proof.at_native_start && target_current(&uia,cid,&label)?,
+                "waiting for native announcement or selected target with exact user-bubble position"
             );
-            source_visible(&uia, cid, &target.question)
+            Ok(proof)
         })?;
         // Native smooth scrolling must settle, and input values must not change.
         std::thread::sleep(Duration::from_millis(180));
         guard.check(&uia)?;
         let stable = source_visible(&uia, cid, &target.question)?;
+        let selected = target_current(&uia, cid, &label)?;
         ensure!(
-            (stable.top - positioned.top).abs() <= 4,
+            live.saw(&label) || stable.exact_user_bubble && stable.at_native_start && selected,
+            "native target changed before source position stabilized"
+        );
+        ensure!(
+            (stable.rect.top - positioned.rect.top).abs() <= 4,
             "native source is still moving"
         );
         ensure!(
@@ -981,15 +1147,41 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
         );
         Ok(
             json!({"ok":true,"receipt":"native-uia-source-visible","requestId":request,"conversationId":cid,
-            "userStep":target.user_step,"ordinal":mapping.ordinal,"total":mapping.total,"method":method}),
+            "userStep":target.user_step,"ordinal":mapping.ordinal,"total":mapping.total,"method":method,
+            "targetCurrent":selected,"positionProof":if live.saw(&label){"fresh-native-announcement-and-source"}
+                else if already_positioned {"already-positioned-exact-user-bubble"} else {"exact-user-bubble-at-native-start"}}),
         )
     })();
-    emit(json!({"state":"progress","requestId":request,"phase":"restore-layout"}))?;
-    let restore = layout.restore(&uia, cid, &mut guard);
+    // A dead sidecar/stdout must not skip cleanup of an owned right-pane change.
+    let _ = emit(json!({"state":"progress","requestId":request,"phase":"restore-layout"}));
+    let mut restore = layout.restore(&uia, cid, &mut guard, result.is_ok());
+    if result.is_ok() && restore.is_ok() {
+        phase = "verify-final-position";
+        let _ = emit(json!({"state":"progress","requestId":request,"phase":phase}));
+        // Verify again after the actual split reflow, never certify a source
+        // that the restored tree covers. This also covers maximized starts.
+        let final_proof = wait(&uia, &mut guard, 3, || {
+            source_visible(&uia, cid, &target.question)?;
+            ensure!(
+                uia.button(cid, "Restore Pane").is_err(),
+                "source is covered by maximized tree"
+            );
+            ensure!(
+                uia.inputs(cid)?[0].1 == *draft_before.as_ref().unwrap(),
+                "composer changed after restoring tree"
+            );
+            Ok(())
+        });
+        if let Err(error) = final_proof {
+            result = Err(error);
+            restore = layout.restore(&uia, cid, &mut guard, false);
+        }
+    }
     let output = match (result, restore) {
         (Ok(mut receipt), Ok(())) => {
             receipt["state"] = json!("complete");
             receipt["layoutRestored"] = json!(true);
+            receipt["layout"] = json!("split");
             receipt
         }
         (result, restore) => {
