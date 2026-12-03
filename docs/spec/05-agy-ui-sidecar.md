@@ -99,8 +99,8 @@
   - **目标交互**：跳回 AGY 原对话对应位置（复用 AGY 原生左侧时间线圆点定位机制），且**不修改 AGY 本体或 `sidecar_sdk`**（不重启宿主，早先宿主静态补丁方案未获批准并已被本方案替代）。
   - **Windows 原生 UIA 导航（`nativeHelperAvailable === true`）**：前端调用 `/api/branch/sourceNavigate` 启动 `branchlearn-native.exe`（跨会话时经 `toggleConversation(targetCid, { openSidePanel: true })` 切至源会话），随后轮询 `/api/branch/navigationStatus` 等待 `native-uia-source-visible`、`layoutRestored === true` 与 `layout === "split"` 回执。定位期间需**保持目标 AGY 窗口在前台**（前台丢失或用户操作即安全取消，不修改草稿/输入框或左侧栏）；
     - **布局规则**：成功后若原本为最大化树视图则保留为左右分栏（保留“对话树”页签并校验原提问消息可见），普通分栏保持分栏；仅在失败或取消时尝试恢复原有右侧面板布局（如原最大化状态）。
-    - **位置核对与边界**：在没有收到原生实时位置通知时，必须同时核对完整精确的用户提问气泡、消息处于原生视口起始位置以及目标 `Turn` 当前选中状态（禁止仅凭当前 ordinal 判定成功）；无文字的纯图片问题目前缺少独立位置证明，暂不支持精确定位；普通短追问已作匹配处理，具体实机范围以 QA 最终验收为准。
-  - **macOS / Linux 及无 helper 回退**：非 Windows 平台无 `branchlearn-native` UIA 辅助程序（`nativeHelperAvailable === false`）；若运行宿主未提供 `sidecar.ui.navigateToStep`，前端仅调用 `window.sidecar.ui.toggleConversation(sourceConversationId, { openSidePanel: false })` 切换回原对话，并显式提示“当前宿主尚未向插件开放原轮次定位，无法自动跳到该条消息”。
+    - **位置核对与边界**：在没有收到原生实时位置通知时，禁止仅凭当前 ordinal 判定成功，分两条路径校验：对于**完整原提问在完整 transcript 中唯一的长问题**，须同时核对真实完整用户正文可见与精确目标 `Turn` 当前选中状态；对于**短追问或重复问题**，仍须同时核对精确完整用户提问气泡、消息处于原生视口起始位置以及目标 `Turn` 当前选中状态。无文字的纯图片问题目前缺少独立位置证明，暂不支持精确定位；具体实机范围以 QA 最终验收为准。
+  - **macOS / Linux 及无 helper 回退**：非 Windows 平台无 `branchlearn-native` UIA 辅助程序（`nativeHelperAvailable === false`）；若运行宿主未提供 `sidecar.ui.navigateToStep`，前端仅调用 `window.sidecar.ui.toggleConversation(sourceConversationId, { openSidePanel: false })` 切换回原对话，并显式提示“已打开原会话，当前设备暂时无法定位到这条消息。”
 - **自动热刷新**：Sidecar 后端基于 `fs.watch`（防抖 150ms）维护递增 `revision` 号；前端轻量轮询 `revision`，当 `Stop` Hook 写完新节点或外部改名文件时，AGY 侧栏树在 **`< 500ms`** 内自动刷新。
 - **未绑定 / 迁移提示引导**：
   - 未绑定时仅展示极简中央归档说明与 `[开启并导入已有轮次]` 按钮，**不要求输入任意目标目录**；
