@@ -1,11 +1,14 @@
 # BranchLearn 用户使用指南（Phase 1）
 
 > **文档版本与状态说明**
-> - **适用版本**：`branchlearn 0.1.0`（Phase 1，文档核对基线对应功能 PR #3 head `d74ed81f51f6077295278f438a4d761642c6f6fe`、测试 head `d5b0705d65660936ced5194349e0cfdc8067824f`、已部署 UI `a93007cf17fa9ba2`、[Spec 06](spec/06-phase1-ui-and-navigation-revision.md#5-当前验收与证据快照d74ed81--d5b0705)、安装脚本及 CLI `--help` 实测输出），核对时间：`2026-12-03T12:45-05:00`。
-> - **实测状态与能力边界**：
->   - **Spec 06 UI 修订与导航状态（核心实机已验，仅待“纯鼠标移动”单项实机核验）**：早先“修改 AGY 本体 / `apply` / 重启”的补丁方案未获用户批准、已被正式替代。最新 `d74ed81`（UI `a93007cf17fa9ba2`）在不改动 AGY 与 SDK 的前提下已实机通过：**13/13** 真实节点逐个双击定位成功（覆盖全部原 transcript 节点与正文/含图/公式/分支/合流），键盘/鼠标点击/滚轮/切走前台四类真实干扰均安全取消并恢复布局（切走时不向其它应用输入也不抢焦点，待返回原窗口后恢复），顶部去 header、主线 `1..7` 竖排+追问横展、单行改名与“在 Obsidian 中打开”真实打开未改名及含中文/空格/`%` 改名中央文件均通过；草稿、原用户改名、中央数据与 AGY/SDK 哈希完整保护。**唯 `AC-2` 中“真正正常纯鼠标指针移动不误取消”尚待用户实机配合核验**（受控分类器测试已通过，不充当物理纯移动实机证明；[Spec 06](spec/06-phase1-ui-and-navigation-revision.md) 仍保留 `7779b00` 用户全节点失败记录）。**跨会话跳转**仅受控合成验证；**纯图片无文字提问**缺少独立位置证明、暂不支持精确定位；**macOS / Linux** 无 `branchlearn-native`，仅切换回 AGY 原对话并提示精确轮次定位暂不可用。
->   - **第 2/3 项与当前测试/CI 基准**：本机独立验证（启用已安装 AGY SDK）`168` 项 Python（`0` skip）+ `12` 项 Rust 全过、独立 Release 构建通过；功能（`47162228742`）、测试（`47163866846`）与独立三平台源码 CI（`47163866825`）全绿 `SUCCESS`（CI 上跳过须已安装 AGY SDK 的 `22` 项，其余 `146` 项 Python + `12` 项 Rust 三平台全过）。第 2/3 项（移除正文预览、中央归档迁移 `13` 节点哈希核验通过并保留 `bound_only`、`17` 个旧文件可逆转存至私有备份且 FPKS 旧根不存在）已实际通过；历史 UI `fbf62eebaa08c733` 实际刷新保守上界 `106.621ms`（`< 500ms`，当前 `a93007cf17fa9ba2` 未重测刷新延迟）。
->   - **Hook 性能限制与发布边界**：`< 15ms` 门禁继续保留（不放宽要求）——历史 `8c12cca` 在完整持久化落盘下 30 次均值 `C/C: 17.404ms`、`C 源 / D 输出: 15.747ms`（此前 `bdae835` 为 `16.25ms` / `15.47ms`）均未达标，且原 `5` 轮真实 `Stop` 时长缺证继续开放；尚未发布正式 GitHub Release，在线一键安装脚本当前无法拉取预编译包，请先通过源码构建安装，**不声称全部 Spec 06 或全部 Phase 1 已通过**；Phase 2/3 的 `branchlearn fork`、`\qlink` 宏与 Obsidian ACP 前端不在本轮文档与当前版本范围内。
+> - **目标版本与基线**：即将固定为 `branchlearn 1.0.0`（用户已授权收敛至 `1.0.0` 并合并发布，最终 `1.0.0` 版本号与 `v1.0.0` Tag / Release 由仓库总控统一落地；**在实际 Release 发出前不提前宣称已发布**）。已核对基线：功能 `d74ed81f51f6077295278f438a4d761642c6f6fe`、测试 `d5b0705d65660936ced5194349e0cfdc8067824f`、已部署 UI `a93007cf17fa9ba2`、[Spec 06](spec/06-phase1-ui-and-navigation-revision.md#5-当前验收与证据快照d74ed81--d5b0705)、安装脚本及 CLI `--help` 实测输出（`2026-12-03T13:06-05:00`）。
+> - **已验证摘要（按上述基线标注）**：
+>   - **Spec 06 UI 与同会话双击定位**：不修改 AGY 与 `sidecar_sdk`，已实机验证顶部去 header、主线 `1..7` 竖排 + 追问横展、单行标题改名、“在 Obsidian 中打开”真实打开独立中央 Vault 中未改名及含中文/空格/`%` 改名笔记、**13/13** 真实节点逐一双击定位、四类真实干扰取消（切离前台不抢焦点等待原窗口返回再恢复），以及真实用户被动任务 `externalPointerMoves=880` / `intervention=none` / `complete`（正常双击无需将鼠标移入主窗口，正常纯鼠标移动缺证已关闭）；草稿、原用户改名、中央数据与 AGY/SDK 哈希完整保护。
+>   - **核心归档与测试/CI**：第 2/3 项（移除正文预览、中央 `D:/learn/Branchlearn` 集中归档与 `bound_only`）已实测通过；`d74ed81` / `d5b0705` 本机通过 `168` 项 Python + `12` 项 Rust，三平台源码 CI（`47162228742` / `47163866846` / `47163866825`）全部 `SUCCESS`（CI 上跳过须已安装 AGY SDK 的 `22` 项，其余 `146` 项 Python + `12` 项 Rust 三平台全过）。
+> - **已知限制（如实保留，未写成已通过）**：
+>   - **Windows stale UIA（`0x80040201`）**：真实用户曾出现该问题，已交开发作最小修复，最终修复 head 尚待合入（**目前不宣称已修**）；
+>   - **原 Hook 性能与计时**：`Stop` Hook `< 15ms` 门禁未达标（历史实测均值约 `15.7ms–17.4ms`）及原 `5` 轮真实 `Stop` 原生时长缺证继续按已知限制保留（已获用户授权不因此阻塞 `1.0.0` 合并）；
+>   - **定位边界**：**跨会话跳转**仅受控合成验证；**纯图片无文字提问**暂不支持精确定位；**macOS / Linux** 无 `branchlearn-native`，仅切换回原对话；Phase 2/3 的 `branchlearn fork`、`\qlink` 宏与 Obsidian ACP 前端不在 `1.0.0` 范围内。
 
 ---
 
@@ -93,7 +96,7 @@ branchlearn install --plugin-dir /path/to/plugin --hooks-file /path/to/hooks.jso
   curl -fsSL https://raw.githubusercontent.com/JianingZhangnan/branchlearn/main/scripts/install.sh | sh
   ```
 
-> 注意：当前尚未发布正式 GitHub Release，直接执行上述在线脚本会因缺少 Release 资产而失败；可通过环境变量 `BRANCHLEARN_VERSION`（如 `v0.1.0`）指定未来发布的版本 Tag。
+> 说明：待 `v1.0.0` GitHub Release 正式发布完成后，直接运行上述在线脚本即可拉取预编译包（也可通过环境变量 `BRANCHLEARN_VERSION=v1.0.0` 指定版本 Tag）；在 Release 正式发出前可使用第 1.2 节源码构建流程。
 
 ### 1.4 升级插件与重启 Sidecar
 
@@ -125,7 +128,7 @@ branchlearn install --plugin-dir /path/to/plugin --hooks-file /path/to/hooks.jso
 | `BRANCHLEARN_BINARY` | 在 AGY Sidecar 中显式指定 `branchlearn` 可执行文件路径（未设置时优先找 `<BRANCHLEARN_HOME>/bin/branchlearn[.exe]`，否则回退 `PATH`） |
 | `BRANCHLEARN_NATIVE_BINARY` | 在 Windows AGY Sidecar 中显式指定 `branchlearn-native.exe` 路径（未设置时默认查找 `branchlearn.exe` 同目录下的 `branchlearn-native.exe`） |
 | `BRANCHLEARN_TRACE_TIMING` | 设任意非空值时，将解析与写盘各阶段耗时写入 `<BRANCHLEARN_HOME>/hook.log` |
-| `BRANCHLEARN_VERSION` | 仅安装脚本使用：指定要安装的 Release Tag（如 `v0.1.0`） |
+| `BRANCHLEARN_VERSION` | 仅安装脚本使用：指定要安装的 Release Tag（如 `v1.0.0`） |
 | `USERPROFILE` / `HOME` | 用于确定用户主目录（Windows 优先读取 `USERPROFILE`，否则回退 `HOME`） |
 
 ### 2.3 配置项、中央归档根与默认值说明
@@ -230,10 +233,10 @@ BranchLearn 根据用户提问中的 `@[Quote]` 文本块自动构建树状/DAG 
 - **单击节点（单行选中改名与打开 Obsidian）**：在下方仅展示**单行紧凑标题控件**（编号 pill + 唯一标题输入框 + **保存标题** 按钮，无上方重复只读标题，也**不展示正文预览**）与底部 **“在 Obsidian 中打开”** 按钮，**不会发起 AGY 跳转**。
   - 点击 **“在 Obsidian 中打开”** 会按节点最新文件名打开其实际的中央归档 Markdown 文件（正确编码 UTF-8/空格/`%`）；
   - 因本机现有 Obsidian Vault（如 FPKS）不含 `D:/learn/Branchlearn`，可在 Obsidian 中按正常流程把中央 `archive_root` 作为独立 Vault 打开/注册，**不要将笔记复制回 FPKS 或移动中央归档**，未注册中央 Vault 时请先按指引打开中央仓库。
-- **双击节点（发起 AGY 原消息定位，Windows 13 节点双击与四类取消已验证，纯鼠标移动待实机核验）**：
+- **双击节点（发起 AGY 原消息定位）**：
   - **Windows 原生时间线定位（不修改 AGY / SDK）**：
-    - 侧栏调用独立辅助程序 `branchlearn-native.exe` 驱动 AGY 原生时间线（不改动 AGY 本体、不重装或重启宿主）；最新 `d74ed81`（UI `a93007cf17fa9ba2`）已实机通过全部 `13/13` 节点逐一双击与四类真实干扰取消恢复，唯“正常纯鼠标移动不误取消”尚待最后用户实机核验。
-    - **使用条件、取消规则与面板布局**：定位期间须**保持目标 AGY 窗口处于前台**，且不修改草稿/输入框或左侧边栏；真实鼠标点击、滚轮、键盘按键或窗口失焦会安全取消。若因切换离开 AGY 窗口取消，系统不会向其它应用发送输入或抢占焦点，仅等待原窗口切回前台后再恢复面板布局：
+    - 侧栏调用独立辅助程序 `branchlearn-native.exe` 驱动 AGY 原生时间线（不改动 AGY 本体、不重装或重启宿主）；`d74ed81`（UI `a93007cf17fa9ba2`）已实机验证 `13/13` 真实节点逐一双击、四类真实干扰取消恢复及正常纯鼠标移动耐受（`externalPointerMoves=880` 无误干预完成；另有 `0x80040201` stale UIA 问题已交开发作最小修复，最终 head 尚待合入，目前不宣称已修）。
+    - **使用条件、取消规则与面板布局**：正常操作**仅需在树节点上双击（不要求将鼠标移入主窗口）**，定位期间保持目标 AGY 窗口在前台且不修改草稿或左侧边栏；真实鼠标点击、滚轮、键盘按键或窗口失焦会安全取消。若因切换离开 AGY 窗口取消，系统不会向其它应用发送输入或抢占焦点，仅等待原窗口切回前台后再恢复面板布局：
       - **定位成功时**：目标原提问在左侧会话中可见；若原本处于**最大化树视图**，成功后会保持为**左右分栏**并保留右侧“对话树”页签；若原本即为**普通分栏**，则保持分栏；
       - **定位失败或取消时**：在回到原 AGY 窗口后尝试**恢复原有的右侧面板布局**（例如原本最大化则尝试恢复最大化）。
     - **既有边界**：无文字的纯图片提问缺少独立位置证明、暂不支持精确定位；跨会话定位如尚未经实际跨会话树实测，仍标为仅受控验证。
