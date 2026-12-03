@@ -54,6 +54,28 @@ class NativeMapping(CliContract):
         self.write(original + original + [user(8, 'pending native turn')])
         result = self.target('1')
         self.assertEqual(result['timelineMappings'], [{'ordinal': 1, 'total': 2}])
+        self.assertTrue(result['questionUnique'])
+
+    def test_same_question_at_distinct_pending_or_completed_steps_is_not_unique(self):
+        question = 'Explain this invented repeated source question'
+        self.import_(turn(2, question, ROOT_TEXT))
+        for duplicate in [[user(8, question)], turn(8, question, OTHER_TEXT)]:
+            with self.subTest(pending=len(duplicate) == 1):
+                self.write(turn(2, question, ROOT_TEXT) + duplicate)
+                self.assertFalse(self.target('1')['questionUnique'])
+
+    def test_full_question_uniqueness_uses_more_than_first_eighty_characters(self):
+        prefix = 'Common invented source question prefix ' * 8
+        self.import_(turn(2, prefix + ' ending Alpha', ROOT_TEXT) +
+                     turn(8, prefix + ' ending Beta', OTHER_TEXT))
+        self.assertTrue(self.target('1')['questionUnique'])
+        self.assertTrue(self.target('2')['questionUnique'])
+
+    def test_normalized_equivalent_question_is_conservatively_ambiguous(self):
+        self.import_(turn(2, 'Explain Ａｓｔｅｒ group?', ROOT_TEXT))
+        self.write(turn(2, 'Explain Ａｓｔｅｒ group?', ROOT_TEXT) +
+                   [user(8, 'explain aster GROUP!')])
+        self.assertFalse(self.target('1')['questionUnique'])
 
     def test_incomplete_original_source_fails_without_ordinal_guess(self):
         self.import_(turn(2, 'original invented prompt', ROOT_TEXT))
