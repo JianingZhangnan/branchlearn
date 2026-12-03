@@ -324,30 +324,45 @@ impl Uia {
         Ok(inputs)
     }
     fn invoke(&self, cid: &str, label: &str, guard: &mut Guard, restoring: bool) -> Result<String> {
+        self.activate(cid, label, guard, restoring, false)
+    }
+    fn click(&self, cid: &str, label: &str, guard: &mut Guard, restoring: bool) -> Result<String> {
+        self.activate(cid, label, guard, restoring, true)
+    }
+    fn activate(
+        &self,
+        cid: &str,
+        label: &str,
+        guard: &mut Guard,
+        restoring: bool,
+        force_click: bool,
+    ) -> Result<String> {
         self.identity.check(!restoring)?;
         if !restoring {
             guard.check(self)?;
         }
         let e = self.button(cid, label)?;
         // UIA actions work without taking composer focus or sending any key.
-        if let Ok(pattern) =
-            unsafe { e.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) }
-        {
-            unsafe {
-                pattern.Invoke()?;
-            }
-            return Ok("invoke".into());
-        }
-        if let Ok(pattern) = unsafe {
-            e.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
-                UIA_LegacyIAccessiblePatternId,
-            )
-        } {
-            if unsafe { pattern.CurrentDefaultAction() }.is_ok_and(|s| !s.is_empty()) {
+        if !force_click {
+            if let Ok(pattern) =
+                unsafe { e.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) }
+            {
                 unsafe {
-                    pattern.DoDefaultAction()?;
+                    pattern.Invoke()?;
                 }
-                return Ok("legacy-default-action".into());
+                return Ok("invoke".into());
+            }
+            if let Ok(pattern) = unsafe {
+                e.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
+                    UIA_LegacyIAccessiblePatternId,
+                )
+            } {
+                if unsafe { pattern.CurrentDefaultAction() }.is_ok_and(|s| !s.is_empty()) {
+                    unsafe {
+                        pattern.DoDefaultAction()?;
+                    }
+                    return Ok("legacy-default-action".into());
+                }
             }
         }
         // Never click in a different/background window, even during rollback.
@@ -770,15 +785,67 @@ struct Layout {
     hidden: bool,
     restored_maximize: bool,
 }
+fn pane_open(uia: &Uia, cid: &str) -> Result<bool> {
+    uia.document(cid)?;
+    Ok(uia.button(cid, "Maximize Pane").is_ok() || uia.button(cid, "Restore Pane").is_ok())
+}
+fn settle(
+    uia: &Uia,
+    guard: &mut Guard,
+    restoring: bool,
+    mut post: impl FnMut() -> Result<bool>,
+) -> Result<bool> {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_millis(1100) {
+        if restoring {
+            uia.identity.check(false)?;
+        } else {
+            guard.check(uia)?;
+        }
+        if post()? {
+            return Ok(true);
+        }
+        std::thread::sleep(Duration::from_millis(80));
+    }
+    Ok(false)
+}
 impl Layout {
     fn hide(&mut self, uia: &Uia, cid: &str, guard: &mut Guard) -> Result<()> {
+        ensure!(
+            pane_open(uia, cid)?,
+            "requesting right Side Panel is unavailable"
+        );
         if uia.button(cid, "Restore Pane").is_ok() {
             uia.invoke(cid, "Restore Pane", guard, false)?;
             self.restored_maximize = true;
-            wait(uia, guard, 3, || uia.button(cid, "Maximize Pane"))?;
+            if !settle(uia, guard, false, || {
+                Ok(uia.button(cid, "Maximize Pane").is_ok())
+            })? {
+                // A supported pattern can return S_OK without doing anything.
+                // Retry only while the original opposite state is still real.
+                uia.button(cid, "Restore Pane")?;
+                uia.click(cid, "Restore Pane", guard, false)?;
+                ensure!(
+                    settle(uia, guard, false, || Ok(uia
+                        .button(cid, "Maximize Pane")
+                        .is_ok()))?,
+                    "right Side Panel did not leave maximized mode"
+                );
+            }
         }
         uia.invoke(cid, "Toggle Side Panel", guard, false)?;
         self.hidden = true;
+        if !settle(uia, guard, false, || Ok(!pane_open(uia, cid)?))? {
+            ensure!(
+                pane_open(uia, cid)?,
+                "right Side Panel state changed unexpectedly"
+            );
+            uia.click(cid, "Toggle Side Panel", guard, false)?;
+            ensure!(
+                settle(uia, guard, false, || Ok(!pane_open(uia, cid)?))?,
+                "right Side Panel did not close"
+            );
+        }
         Ok(())
     }
     fn restore(&mut self, uia: &Uia, cid: &str, guard: &mut Guard) -> Result<()> {
@@ -786,9 +853,15 @@ impl Layout {
         if self.hidden {
             // If the user has already reopened the right pane, do not close it
             // again while cancelling. This never addresses Toggle Sidebar.
-            if uia.button(cid, "Maximize Pane").is_err() && uia.button(cid, "Restore Pane").is_err()
-            {
+            if !pane_open(uia, cid)? {
                 uia.invoke(cid, "Toggle Side Panel", guard, true)?;
+                if !settle(uia, guard, true, || pane_open(uia, cid))? {
+                    uia.click(cid, "Toggle Side Panel", guard, true)?;
+                    ensure!(
+                        settle(uia, guard, true, || pane_open(uia, cid))?,
+                        "right Side Panel did not reopen"
+                    );
+                }
             }
             self.hidden = false;
         }
@@ -804,6 +877,18 @@ impl Layout {
                 std::thread::sleep(Duration::from_millis(80));
             }
             uia.invoke(cid, "Maximize Pane", guard, true)?;
+            if !settle(uia, guard, true, || {
+                Ok(uia.button(cid, "Restore Pane").is_ok())
+            })? {
+                uia.button(cid, "Maximize Pane")?;
+                uia.click(cid, "Maximize Pane", guard, true)?;
+                ensure!(
+                    settle(uia, guard, true, || Ok(uia
+                        .button(cid, "Restore Pane")
+                        .is_ok()))?,
+                    "right Side Panel did not restore maximized mode"
+                );
+            }
             self.restored_maximize = false;
         }
         Ok(())
@@ -859,14 +944,22 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
     )?;
     let cid = &target.source_conversation_id;
     let mut layout = Layout::default();
+    let mut phase = "source-conversation";
     let result = (|| -> Result<Value> {
+        emit(json!({"state":"progress","requestId":request,"phase":phase}))?;
         wait(&uia, &mut guard, 7, || uia.document(cid))?;
         let before = uia.inputs(cid)?;
         let draft = before[0].1.clone();
+        phase = "expose-timeline";
+        emit(json!({"state":"progress","requestId":request,"phase":phase}))?;
         layout.hide(&uia, cid, &mut guard)?;
         let (mapping, label) = wait(&uia, &mut guard, 4, || turn_mapping(&uia, cid, &target))?;
+        phase = "native-turn";
+        emit(json!({"state":"progress","requestId":request,"phase":phase}))?;
         let live = LiveObserver::new(&uia, cid, &label)?;
         let method = uia.invoke(cid, &label, &mut guard, false)?;
+        phase = "verify-position";
+        emit(json!({"state":"progress","requestId":request,"phase":phase}))?;
         let positioned = wait(&uia, &mut guard, 7, || {
             ensure!(
                 live.saw(&label),
@@ -891,6 +984,7 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
             "userStep":target.user_step,"ordinal":mapping.ordinal,"total":mapping.total,"method":method}),
         )
     })();
+    emit(json!({"state":"progress","requestId":request,"phase":"restore-layout"}))?;
     let restore = layout.restore(&uia, cid, &mut guard);
     let output = match (result, restore) {
         (Ok(mut receipt), Ok(())) => {
@@ -898,9 +992,11 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
             receipt["layoutRestored"] = json!(true);
             receipt
         }
-        (result, restore) => json!({"state":"failed","ok":false,"requestId":request,
+        (result, restore) => {
+            json!({"state":"failed","ok":false,"requestId":request,"failedPhase":phase,
             "error":result.err().map(|e|e.to_string()).unwrap_or_else(||"layout restoration failed".into()),
-            "layoutRestored":restore.is_ok(),"restoreError":restore.err().map(|e|e.to_string())}),
+            "layoutRestored":restore.is_ok(),"restoreError":restore.err().map(|e|e.to_string())})
+        }
     };
     emit(output)
 }

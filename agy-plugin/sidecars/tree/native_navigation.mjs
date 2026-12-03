@@ -76,7 +76,11 @@ export class NativeNavigation {
         try {
           const event = JSON.parse(line);
           if (event.requestId !== job.requestId) throw new Error("helper-request-mismatch");
-          if (event.state === "bound") {
+          if (event.state === "progress") {
+            if (job.state !== "bound" || !["source-conversation", "expose-timeline", "native-turn", "verify-position", "restore-layout"].includes(event.phase))
+              throw new Error("helper-progress-invalid");
+            job.phase = event.phase;
+          } else if (event.state === "bound") {
             if (event.conversationId !== job.destination || !Number.isSafeInteger(event.hwnd) || event.hwnd < 1
               || !Number.isSafeInteger(event.pid) || event.pid < 1 || !/^\d+$/.test(String(event.processCreated)))
               throw new Error("helper-window-target-mismatch");
@@ -94,6 +98,7 @@ export class NativeNavigation {
             failed(event.error || "native-navigation-failed");
             job.layoutRestored = event.layoutRestored === true;
             job.restoreError = event.restoreError;
+            job.phase = event.failedPhase || job.phase;
           } else throw new Error("helper-event-invalid");
         } catch (error) { failed(error.message); this.cancelJob(job); }
       });
@@ -120,9 +125,15 @@ export class NativeNavigation {
     } finally { this.starting = false; }
   }
   status(data) {
-    const job = this.job(data);
+    // Also allow the same authenticated conversation to observe its latest
+    // operation after a legitimate cross-CID switch recreates the iframe.
+    const job = data.requestId === undefined
+      ? [...this.jobs.values()].reverse().find((job) =>
+        [job.owner, job.destination].includes(data.conversationId))
+      : this.job(data);
+    if (!job) return { state: "idle" };
     return {
-      requestId: job.requestId, state: job.state,
+      requestId: job.requestId, state: job.state, phase: job.phase,
       ...(job.receipt ? { receipt: job.receipt } : {}),
       ...(job.state === "failed" ? {
         reason: job.reason, layoutRestored: job.layoutRestored === true,

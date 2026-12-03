@@ -10,6 +10,7 @@
     "diagnostics.js",
     "main.mjs",
     "branch_service.mjs",
+    "native_navigation.mjs",
     "paint_diagnostics.mjs",
     "ui_version.mjs",
     "package.json"
