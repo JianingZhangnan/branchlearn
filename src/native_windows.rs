@@ -8,6 +8,7 @@ use branchlearn::navigation::{self, SourceTarget, TimelineMapping};
 use native_input::InputMonitor;
 use serde_json::{json, Value};
 use std::{
+    cell::RefCell,
     io::{BufRead, Write},
     path::Path,
     sync::{mpsc, Arc, Mutex},
@@ -224,6 +225,18 @@ impl Identity {
 struct Uia {
     api: IUIAutomation,
     identity: Identity,
+    observation: RefCell<Option<Observation>>,
+}
+struct Observation {
+    cid: String,
+    document: IUIAutomationElement,
+    inputs: Option<Vec<(IUIAutomationElement, String)>>,
+}
+struct ObservationScope<'a>(&'a RefCell<Option<Observation>>);
+impl Drop for ObservationScope<'_> {
+    fn drop(&mut self) {
+        self.0.borrow_mut().take();
+    }
 }
 impl Uia {
     fn new(hwnd: HWND) -> Result<Self> {
@@ -235,7 +248,29 @@ impl Uia {
             tuning.SetConnectionTimeout(1200)?;
             tuning.SetTransactionTimeout(1200)?;
         }
-        Ok(Self { api, identity })
+        Ok(Self {
+            api,
+            identity,
+            observation: RefCell::new(None),
+        })
+    }
+    fn observe<T>(&self, cid: &str, read: impl FnOnce() -> Result<T>) -> Result<T> {
+        ensure!(
+            self.observation.borrow().is_none(),
+            "nested native observation"
+        );
+        let document = self.document(cid)?;
+        *self.observation.borrow_mut() = Some(Observation {
+            cid: cid.into(),
+            document,
+            inputs: None,
+        });
+        let _scope = ObservationScope(&self.observation);
+        let inputs = self.inputs(cid)?;
+        self.observation.borrow_mut().as_mut().unwrap().inputs = Some(inputs);
+        // One coherent, freshly bound document/composer per sample. The scope
+        // discards every proxy on success or error; the next sample reacquires.
+        read()
     }
     fn root(&self) -> Result<IUIAutomationElement> {
         // Chromium may replace its accessibility provider during split reflow.
@@ -280,6 +315,11 @@ impl Uia {
         self.find(parent, UIA_ControlTypePropertyId, ty.0)
     }
     fn document(&self, cid: &str) -> Result<IUIAutomationElement> {
+        self.identity.check(false)?;
+        if let Some(sample) = self.observation.borrow().as_ref() {
+            ensure!(sample.cid == cid, "native observation conversation changed");
+            return Ok(sample.document.clone());
+        }
         let docs: Vec<_> = self
             .typed(&self.root()?, UIA_DocumentControlTypeId)?
             .into_iter()
@@ -332,6 +372,13 @@ impl Uia {
         Ok(found[0].clone())
     }
     fn inputs(&self, cid: &str) -> Result<Vec<(IUIAutomationElement, String)>> {
+        self.identity.check(false)?;
+        if let Some(sample) = self.observation.borrow().as_ref() {
+            ensure!(sample.cid == cid, "native observation conversation changed");
+            if let Some(inputs) = &sample.inputs {
+                return Ok(inputs.clone());
+            }
+        }
         let doc = self.document(cid)?;
         let all = self.named(&doc, "Message input")?;
         let inputs: Vec<_> = all
@@ -532,6 +579,7 @@ struct Guard {
     request: String,
     restore_deadline: Option<Instant>,
     restore_until_epoch: Option<u64>,
+    source_observations: Vec<Value>,
 }
 impl Guard {
     fn new(request: &str) -> Result<Self> {
@@ -554,6 +602,7 @@ impl Guard {
             request: request.into(),
             restore_deadline: None,
             restore_until_epoch: None,
+            source_observations: vec![],
         })
     }
     fn check(&mut self, uia: &Uia) -> Result<()> {
@@ -622,7 +671,9 @@ fn wait<T>(
     let mut last = None;
     while start.elapsed() < Duration::from_secs(seconds) {
         guard.check(uia)?;
-        match f() {
+        let observation = f();
+        guard.check(uia)?;
+        match observation {
             Ok(v) => return Ok(v),
             Err(e) => last = Some(e),
         }
@@ -1037,20 +1088,30 @@ fn settled_source(
     let mut anchor: Option<RECT> = None;
     let mut samples = 0;
     let mut since = Instant::now();
-    wait(uia, guard, seconds, || {
-        let proof = match source_visible(uia, cid, question) {
+    let started = Instant::now();
+    let (mut attempts, mut valid, mut errors, mut movements) = (0u32, 0u32, 0u32, 0u32);
+    let (mut total_ms, mut max_ms) = (0u128, 0u128);
+    let result = wait(uia, guard, seconds, || {
+        attempts += 1;
+        let read_started = Instant::now();
+        let observed = uia.observe(cid, || {
+            let proof = source_visible(uia, cid, question)?;
+            check(&proof)?;
+            Ok(proof)
+        });
+        let elapsed = read_started.elapsed().as_millis();
+        total_ms += elapsed;
+        max_ms = max_ms.max(elapsed);
+        let proof = match observed {
             Ok(proof) => proof,
             Err(error) => {
+                errors += 1;
                 anchor = None;
                 samples = 0;
                 return Err(error);
             }
         };
-        if let Err(error) = check(&proof) {
-            anchor = None;
-            samples = 0;
-            return Err(error);
-        }
+        valid += 1;
         let r = proof.rect;
         let same = anchor.is_some_and(|a| {
             [
@@ -1065,6 +1126,9 @@ fn settled_source(
         if same {
             samples += 1;
         } else {
+            if anchor.is_some() {
+                movements += 1;
+            }
             anchor = Some(r);
             samples = 1;
             since = Instant::now();
@@ -1076,7 +1140,14 @@ fn settled_source(
             "waiting for source scrolling and layout to settle"
         );
         Ok(proof)
-    })
+    });
+    guard
+        .source_observations
+        .push(json!({"budgetMs":seconds*1000,"attempts":attempts,
+        "validSamples":valid,"stableSamples":samples,"readOrProofErrors":errors,
+        "positionResets":movements,"elapsedMs":started.elapsed().as_millis(),
+        "totalSampleMs":total_ms,"maxSampleMs":max_ms,"complete":result.is_ok()}));
+    result
 }
 
 #[derive(Default)]
@@ -1402,5 +1473,6 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
         }
     };
     output["inputObservation"] = guard.input.snapshot();
+    output["inputObservation"]["sourceProofSamples"] = json!(guard.source_observations);
     emit(output)
 }
