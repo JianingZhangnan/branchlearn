@@ -26,6 +26,13 @@ pub fn agy_home() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| home_dir().join(".gemini/antigravity"))
 }
+pub fn default_archive_root() -> String {
+    if cfg!(windows) {
+        "D:/learn/Branchlearn".into()
+    } else {
+        app_home().join("archive").to_string_lossy().into_owned()
+    }
+}
 fn expand_variables(input: &str) -> String {
     let mut s = input.to_string();
     if s == "~" || s.starts_with("~/") || s.starts_with("~\\") {
@@ -104,6 +111,8 @@ pub fn vault_for(session: &Path, configured: &str) -> PathBuf {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    pub archive_root: String,
+    pub disabled_conversations: Vec<String>,
     pub enabled: bool,
     pub vault_root: String,
     pub default_subdir: String,
@@ -121,6 +130,8 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            archive_root: default_archive_root(),
+            disabled_conversations: vec![],
             enabled: true,
             vault_root: String::new(),
             default_subdir: "_BranchLearn".into(),
@@ -139,6 +150,9 @@ impl Default for Config {
 }
 impl Config {
     pub fn validate(&self) -> Result<()> {
+        if self.archive_root.trim().is_empty() {
+            bail!("archive_root must not be empty");
+        }
         if !["lca", "first_quote", "last_quote"].contains(&self.multi_quote_policy.as_str()) {
             bail!("invalid multi_quote_policy");
         }
@@ -166,68 +180,111 @@ impl Config {
             expand_path(&value)
         }
     }
-    pub fn route(&self, cid: &str, cwd: &Path, workspaces: &[String]) -> Option<PathBuf> {
-        if !self.enabled {
-            return None;
+    pub fn archive_root_path(&self) -> PathBuf {
+        expand_path(&self.archive_root)
+    }
+    pub fn central_target(&self, value: &str) -> Result<PathBuf> {
+        let raw = expand_variables(value);
+        let p = if Path::new(&raw).is_absolute() {
+            lexical_path(Path::new(&raw))
+        } else {
+            lexical_path(&self.archive_root_path().join(raw))
+        };
+        if p == self.archive_root_path() || !path_under(&p, &self.archive_root_path()) {
+            bail!("archive destination must be below archive_root; migrate legacy bindings first");
         }
-        if let Some(p) = self.conversation_bindings.get(cid) {
-            return Some(self.target(p));
+        // Resolve the nearest existing ancestor too, so a junction cannot route
+        // an otherwise central-looking destination back into a project.
+        if let Some(parent) = p.ancestors().find(|a| a.exists()) {
+            if self.archive_root_path().exists() && !path_under(parent, &self.archive_root_path()) {
+                bail!("archive destination escapes archive_root through filesystem alias");
+            }
         }
-        if self.activation_mode != "workspace_allowlist" || self.vault_root.is_empty() {
-            return None;
-        }
-        let paths: Vec<PathBuf> = std::iter::once(cwd.to_path_buf())
-            .chain(workspaces.iter().map(|p| {
+        Ok(p)
+    }
+    pub fn default_session(&self, cid: &str, cwd: &Path, workspaces: &[String]) -> PathBuf {
+        use sha2::{Digest, Sha256};
+        let project = workspaces
+            .first()
+            .map(|p| {
                 url::Url::parse(p)
                     .ok()
                     .and_then(|u| u.to_file_path().ok())
                     .unwrap_or_else(|| expand_path(p))
-            }))
+            })
+            .unwrap_or_else(|| lexical_path(cwd));
+        let label: String = project
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .chars()
+            .filter(|c| c.is_alphanumeric() || *c == '-' || *c == '_')
+            .take(40)
             .collect();
-        if paths.iter().any(|p| {
-            self.workspace_denylist
-                .iter()
-                .any(|b| path_under(p, &expand_path(b)))
-        }) {
+        let key = format!("{:x}", Sha256::digest(normalized(&project).as_bytes()));
+        let session = format!("{:x}", Sha256::digest(cid.as_bytes()));
+        self.archive_root_path()
+            .join("projects")
+            .join(format!(
+                "{}-{}",
+                if label.is_empty() { "project" } else { &label },
+                &key[..16]
+            ))
+            .join(format!("session-{session}"))
+    }
+    pub fn route(&self, cid: &str, cwd: &Path, workspaces: &[String]) -> Option<PathBuf> {
+        if !self.enabled || self.disabled_conversations.iter().any(|c| c == cid) || cid.is_empty() {
             return None;
         }
-        if paths.iter().any(|p| {
-            self.workspace_allowlist
-                .iter()
-                .any(|b| path_under(p, &expand_path(b)))
-        }) {
-            let safe: String = cid
-                .chars()
-                .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
-                .take(8)
-                .collect();
-            if safe.is_empty() {
-                return None;
-            }
-            Some(
-                expand_path(&self.vault_root)
-                    .join(&self.default_subdir)
-                    .join(format!(
-                        "{}_{}",
-                        chrono::Local::now().format("%Y-%m-%d"),
-                        safe
-                    )),
-            )
-        } else {
-            None
+        if let Some(p) = self.conversation_bindings.get(cid) {
+            return self.central_target(p).ok();
         }
+        Some(self.default_session(cid, cwd, workspaces))
+    }
+    pub fn legacy_target(&self, value: &str) -> PathBuf {
+        self.target(value)
+    }
+    pub fn bind_default(
+        &mut self,
+        cid: &str,
+        cwd: &Path,
+        workspaces: &[String],
+    ) -> Result<PathBuf> {
+        if let Some(value) = self.conversation_bindings.get(cid) {
+            return self.central_target(value);
+        }
+        let dir = self.default_session(cid, cwd, workspaces);
+        self.central_target(&dir.to_string_lossy())?;
+        self.conversation_bindings
+            .insert(cid.into(), dir.to_string_lossy().into_owned());
+        Ok(dir)
     }
 }
 pub fn config_path(cwd: &Path) -> PathBuf {
     if let Some(p) = env::var_os("BRANCHLEARN_CONFIG") {
         return PathBuf::from(p);
     }
-    let local = cwd.join(".branchlearn.json");
-    if local.is_file() {
-        local
-    } else {
-        app_home().join("config.json")
+    let _ = cwd;
+    app_home().join("config.json")
+}
+pub fn decode_config(bytes: &[u8]) -> Result<Config> {
+    let raw: serde_json::Value = serde_json::from_slice(bytes)?;
+    let mut c: Config = serde_json::from_value(raw.clone())?;
+    if raw.get("archive_root").is_none() {
+        let bindings = c
+            .conversation_bindings
+            .iter()
+            .map(|(id, p)| {
+                (
+                    id.clone(),
+                    c.legacy_target(p).to_string_lossy().into_owned(),
+                )
+            })
+            .collect();
+        c.conversation_bindings = bindings;
     }
+    c.validate()?;
+    Ok(c)
 }
 pub fn load_config(cwd: &Path) -> Result<(Config, PathBuf)> {
     let timing = std::time::Instant::now();
@@ -238,7 +295,7 @@ pub fn load_config(cwd: &Path) -> Result<(Config, PathBuf)> {
         let bytes = std::fs::read(&p)?;
         crate::core::storage::trace_timing("config_read", timing);
         let timing = std::time::Instant::now();
-        let config = serde_json::from_slice(&bytes).context("invalid BranchLearn configuration")?;
+        let config = decode_config(&bytes).context("invalid BranchLearn configuration")?;
         crate::core::storage::trace_timing("config_decode", timing);
         config
     } else {
@@ -250,7 +307,7 @@ pub fn load_config(cwd: &Path) -> Result<(Config, PathBuf)> {
 pub fn update_config(path: &Path, f: impl FnOnce(&mut Config) -> Result<()>) -> Result<()> {
     let _lock = FileLock::acquire(&path.with_extension("lock"))?;
     let mut c: Config = if path.exists() {
-        serde_json::from_slice(&std::fs::read(path)?)?
+        decode_config(&std::fs::read(path)?)?
     } else {
         Config::default()
     };

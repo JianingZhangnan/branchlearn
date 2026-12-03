@@ -84,7 +84,27 @@ pub fn run_json(json: &str) -> Result<()> {
     } else {
         PathBuf::from(&input.cwd)
     };
-    let (c, _) = config::load_config(&cwd)?;
+    let (mut c, path) = config::load_config(&cwd)?;
     storage::trace_timing("hook_config", timing);
+    if c.enabled
+        && !input.conversation_id.is_empty()
+        && (input.hook_event_name.is_empty() || input.hook_event_name == "Stop")
+        && c.allowed_termination_reasons
+            .contains(&input.termination_reason)
+        && !c.disabled_conversations.contains(&input.conversation_id)
+        && !c.conversation_bindings.contains_key(&input.conversation_id)
+    {
+        config::update_config(&path, |latest| {
+            if latest.enabled
+                && !latest
+                    .disabled_conversations
+                    .contains(&input.conversation_id)
+            {
+                latest.bind_default(&input.conversation_id, &cwd, &input.workspace_paths)?;
+            }
+            Ok(())
+        })?;
+        c = config::load_config(&cwd)?.0;
+    }
     handle(&input, &c)
 }

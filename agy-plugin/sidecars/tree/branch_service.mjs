@@ -113,7 +113,21 @@ export class BranchTreeService {
       )
         continue;
       const stem = entry.name.slice(0, -3);
-      const bytes = await fs.readFile(path.join(dir, entry.name));
+      // Normal tree reads need identity/header only, never Question/Answer
+      // previews. Full bytes are read only for explicitly enabled diagnostics.
+      let bytes;
+      if (this.paintDiagnostics.enabled)
+        bytes = await fs.readFile(path.join(dir, entry.name));
+      else {
+        const file = await fs.open(path.join(dir, entry.name), "r");
+        try {
+          const buffer = Buffer.alloc(8192);
+          const result = await file.read(buffer, 0, buffer.length, 0);
+          bytes = buffer.subarray(0, result.bytesRead);
+        } finally {
+          await file.close();
+        }
+      }
       const text = bytes.toString("utf8");
       const header = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1];
       const id =
@@ -176,7 +190,12 @@ export class BranchTreeService {
   }
   async tree(data) {
     const ctx = await this.context(data);
-    if (!ctx.bound) return { bound: false, suggestedDir: ctx.suggestedDir };
+    if (!ctx.bound)
+      return {
+        bound: false,
+        migrationRequired: ctx.migrationRequired,
+        disabled: ctx.disabled,
+      };
     const s = this.session(ctx.sessionDir, ctx.cwd);
     const statePath = path.join(ctx.sessionDir, ".branchlearn", "state.json");
     if (!existsSync(statePath))
@@ -263,6 +282,24 @@ export class BranchTreeService {
           s.rebuilding = false;
         });
     }
+    let diagnostic;
+    if (this.paintDiagnostics.active(data.conversationId)) {
+      diagnostic = this.paintDiagnostics.observeTree(
+        data.conversationId,
+        digest(raw),
+        nodes,
+        s.revision,
+      );
+      for (const node of nodes)
+        this.paintDiagnostics.observeNode(
+          data.conversationId,
+          diagnostic.observationId,
+          node.id,
+          node.title,
+          node.diagnosticVersion,
+          digest(raw),
+        );
+    }
     s.snapshot = {
       bound: true,
       sessionDir: ctx.sessionDir,
@@ -271,84 +308,9 @@ export class BranchTreeService {
       nodes,
       edges,
       warning: s.lastError || "",
-      ...(this.paintDiagnostics.active(data.conversationId)
-        ? {
-            diagnostics: this.paintDiagnostics.observeTree(
-              data.conversationId,
-              digest(raw),
-              nodes,
-              s.revision,
-            ),
-          }
-        : {}),
+      ...(diagnostic ? { diagnostics: diagnostic } : {}),
     };
     return s.snapshot;
-  }
-  async node(data) {
-    validate(data, true);
-    const ctx = await this.context(data);
-    if (!ctx.bound) throw new Error("Conversation is not bound");
-    const files = await this.files(ctx.sessionDir),
-      file = files.get(data.nodeId);
-    if (!file) throw new Error("Node file not found");
-    const [text, raw] = await Promise.all([
-      fs.readFile(file.filePath, "utf8"),
-      fs.readFile(path.join(ctx.sessionDir, ".branchlearn/state.json"), "utf8"),
-    ]);
-    const n = JSON.parse(raw).nodes?.[data.nodeId];
-    if (!n) throw new Error("Node metadata not found");
-    const questionAt =
-      text.indexOf("\n## Question\n") >= 0
-        ? text.indexOf("\n## Question\n") + 13
-        : text.indexOf("\n## Question\r\n") + 14;
-    const answerMatch = /^## Answer\r?$/m.exec(text);
-    const answerAt = answerMatch?.index ?? text.length;
-    const question = text.slice(Math.max(0, questionAt), answerAt).trim();
-    const quotes = [
-      ...question.matchAll(/^> \[!quote\][^\n]*\n((?:>[^\n]*(?:\n|$))*)/gm),
-    ].map((m) => m[1].replace(/^> ?/gm, "").trim());
-    const vault = ctx.vaultRoot
-      ? this.expandVault(ctx.vaultRoot)
-      : ctx.sessionDir;
-    let relative = path.relative(vault, file.filePath);
-    const root = relative.startsWith("..") ? ctx.sessionDir : vault;
-    relative = path.relative(root, file.filePath).split(path.sep).join("/");
-    const params = new URLSearchParams({
-      vault: path.basename(root),
-      file: relative,
-    });
-    const result = {
-      nodeId: data.nodeId,
-      ...file,
-      title: file.stem.startsWith(data.nodeId + " ")
-        ? file.stem.slice(data.nodeId.length + 1)
-        : file.stem,
-      parents: n.parent_ids,
-      children: n.children,
-      question,
-      quotes,
-      answerPreview: answerMatch
-        ? text
-            .slice(answerAt + answerMatch[0].length)
-            .trim()
-            .slice(0, 100000)
-        : "",
-      obsidianUri: `obsidian://open?${params.toString().replace(/\+/g, "%20")}`,
-      userStep: n.user_step,
-      assistantStep: n.assistant_step,
-    };
-    if (this.paintDiagnostics.active(data.conversationId)) {
-      const diagnosticNode = this.paintDiagnostics.observeNode(
-        data.conversationId,
-        data.diagnosticObservationId,
-        data.nodeId,
-        result.title,
-        digest(text),
-        digest(raw),
-      );
-      if (diagnosticNode) result.diagnosticNode = diagnosticNode;
-    }
-    return result;
   }
   async diagnostics(data) {
     validate(data);
@@ -372,14 +334,6 @@ export class BranchTreeService {
     }
     return result;
   }
-  expandVault(p) {
-    let s = p.replace(/^~(?=[/\\]|$)/, os.homedir());
-    s = s.replace(
-      /\$\{(\w+)\}|%(\w+)%|\$(\w+)/g,
-      (m, a, b, c) => process.env[a || b || c] ?? m,
-    );
-    return path.resolve(s);
-  }
   async rename(data) {
     validate(data, true);
     if (
@@ -398,15 +352,21 @@ export class BranchTreeService {
   }
   async bind(data) {
     validate(data);
-    if (!safeText(data.targetDir, 32768) || !data.targetDir.trim())
-      throw new Error("Target directory is required");
+    if (data.targetDir !== undefined)
+      throw new Error("Archive destinations are centrally configured");
     if (
       data.importExisting !== undefined &&
       typeof data.importExisting !== "boolean"
     )
       throw new Error("Invalid importExisting");
     const ctx = await this.context(data);
-    const args = ["bind", data.conversationId, data.targetDir];
+    if (ctx.migrationRequired)
+      throw new Error("请先完成旧归档迁移，再导入此会话。");
+    const args = [
+      "bind",
+      data.conversationId,
+      ctx.sessionDir || ctx.suggestedDir,
+    ];
     if (data.importExisting !== false) args.push("--import-existing");
     return this.run(args, ctx.cwd);
   }
@@ -414,16 +374,11 @@ export class BranchTreeService {
     const ctx = await this.context(data);
     return this.run(["unbind", data.conversationId], ctx.cwd);
   }
-  async open(data) {
+  async sourceTarget(data) {
     validate(data, true);
-    if (!["obsidian", "reveal"].includes(data.mode || "obsidian"))
-      throw new Error("Invalid open mode");
     const ctx = await this.context(data);
-    if (!ctx.bound) throw new Error("Conversation is not bound");
-    return this.run(
-      ["open", ctx.sessionDir, data.nodeId, "--mode", data.mode || "obsidian"],
-      ctx.cwd,
-    );
+    if (!ctx.bound) throw new Error("Conversation is not archived");
+    return this.run(["source-target", ctx.sessionDir, data.nodeId], ctx.cwd);
   }
   dispose(s) {
     clearTimeout(s.timer);

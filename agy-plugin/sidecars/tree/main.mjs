@@ -47,11 +47,11 @@ for (const [file, contentType] of Object.entries(browserFiles)) {
 // Note data never appears on unauthenticated GET routes. SidecarApp validates POST tokens.
 for (const operation of [
   "tree",
-  "node",
+
   "rename",
   "bind",
   "unbind",
-  "open",
+  "sourceTarget",
   "diagnostics",
 ]) {
   app.api(

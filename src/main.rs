@@ -1,7 +1,7 @@
 use anyhow::{bail, Context};
 use branchlearn::{
     adapter::{hook, installer, transcript},
-    config::{self, Config},
+    archive, config,
     core::{engine, storage},
     Result,
 };
@@ -9,7 +9,7 @@ use clap::{Parser, Subcommand};
 use serde_json::json;
 use std::{
     io::{self, Read},
-    path::{Path, PathBuf},
+    path::PathBuf,
 };
 
 #[derive(Parser)]
@@ -26,7 +26,7 @@ enum Command {
     Import {
         transcript_path: PathBuf,
         #[arg(long)]
-        out: PathBuf,
+        out: Option<PathBuf>,
         #[arg(long,value_parser=["lca","first_quote","last_quote"])]
         policy: Option<String>,
         #[arg(long)]
@@ -36,7 +36,7 @@ enum Command {
     },
     Bind {
         conversation_id: String,
-        target_dir: String,
+        target_dir: Option<String>,
         #[arg(long)]
         import_existing: bool,
         #[arg(long)]
@@ -71,6 +71,10 @@ enum Command {
         #[arg(long)]
         hooks_file: Option<PathBuf>,
     },
+    Archive {
+        #[command(subcommand)]
+        command: ArchiveCommand,
+    },
     #[command(hide = true)]
     Resolve {
         conversation_id: String,
@@ -78,11 +82,26 @@ enum Command {
         workspace: Vec<String>,
     },
     #[command(hide = true)]
-    Open {
+    SourceTarget {
         session_dir: PathBuf,
         node_id: String,
-        #[arg(long,default_value="obsidian",value_parser=["obsidian","reveal"])]
-        mode: String,
+    },
+}
+#[derive(Subcommand)]
+enum ArchiveCommand {
+    Configure {
+        root: PathBuf,
+    },
+    MigratePlan {
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long)]
+        archive_root: Option<PathBuf>,
+    },
+    MigrateApply {
+        plan: PathBuf,
+        #[arg(long)]
+        backup_dir: PathBuf,
     },
 }
 fn validate_cid(cid: &str) -> Result<()> {
@@ -101,24 +120,6 @@ fn transcript_for(cid: &str) -> PathBuf {
         .join("brain")
         .join(cid)
         .join(".system_generated/logs/transcript.jsonl")
-}
-fn obsidian_uri(c: &Config, dir: &Path, file: &Path) -> String {
-    let vault = config::vault_for(dir, &c.vault_root);
-    let full = config::lexical_path(file);
-    let rel = full
-        .strip_prefix(&vault)
-        .unwrap_or(&full)
-        .to_string_lossy()
-        .replace('\\', "/");
-    let mut uri = url::Url::parse("obsidian://open").unwrap();
-    uri.query_pairs_mut()
-        .append_pair(
-            "vault",
-            &vault.file_name().unwrap_or_default().to_string_lossy(),
-        )
-        .append_pair("file", &rel);
-    // Obsidian decodes URI components; spaces must use %20 rather than form '+' .
-    uri.to_string().replace('+', "%20")
 }
 fn run(cli: Cli) -> Result<()> {
     if let Some(path) = cli.config {
@@ -144,9 +145,19 @@ fn run(cli: Cli) -> Result<()> {
             if no_media {
                 c.copy_media = false;
             }
+            let cid = conversation_id
+                .clone()
+                .unwrap_or_else(|| transcript::infer_conversation_id(&transcript_path));
+            validate_cid(&cid)?;
+            let dir = match out {
+                Some(p) => c.central_target(&p.to_string_lossy())?,
+                None => c
+                    .route(&cid, &cwd, &[])
+                    .context("legacy binding requires archive migration")?,
+            };
             serde_json::to_value(engine::import_transcript(
                 &config::lexical_path(&transcript_path),
-                &config::lexical_path(&out),
+                &dir,
                 &c,
                 conversation_id.as_deref(),
             )?)?
@@ -158,7 +169,13 @@ fn run(cli: Cli) -> Result<()> {
             transcript: source,
         } => {
             validate_cid(&conversation_id)?;
-            let dir = c.target(&target_dir);
+            let dir = if let Some(target) = target_dir {
+                c.central_target(&target)?
+            } else if c.conversation_bindings.contains_key(&conversation_id) {
+                c.central_target(&c.conversation_bindings[&conversation_id])?
+            } else {
+                c.default_session(&conversation_id, &cwd, &[])
+            };
             let source = source
                 .map(|p| config::lexical_path(&p))
                 .unwrap_or_else(|| transcript_for(&conversation_id));
@@ -178,13 +195,18 @@ fn run(cli: Cli) -> Result<()> {
             config::update_config(&config_path, |c| {
                 c.conversation_bindings
                     .insert(conversation_id.clone(), dir.to_string_lossy().into_owned());
+                c.disabled_conversations.retain(|id| id != &conversation_id);
                 Ok(())
             })?;
             json!({"bound":true,"conversationId":conversation_id,"sessionDir":dir,"report":report})
         }
         Command::Unbind { conversation_id } => {
             config::update_config(&config_path, |c| {
-                c.conversation_bindings.remove(&conversation_id);
+                // Keep stable archive identity while disabling future automatic
+                // writes; re-enabling must return to the same existing archive.
+                if !c.disabled_conversations.contains(&conversation_id) {
+                    c.disabled_conversations.push(conversation_id.clone());
+                }
                 Ok(())
             })?;
             json!({"bound":false})
@@ -226,33 +248,79 @@ fn run(cli: Cli) -> Result<()> {
             workspace,
         } => {
             validate_cid(&conversation_id)?;
-            let target = c.route(&conversation_id, &cwd, &workspace);
-            let suggested = if c.vault_root.is_empty() {
-                config::app_home().join("topics")
-            } else {
-                config::expand_path(&c.vault_root).join(&c.default_subdir)
+            if c.enabled
+                && !c.disabled_conversations.contains(&conversation_id)
+                && !c.conversation_bindings.contains_key(&conversation_id)
+            {
+                config::update_config(&config_path, |latest| {
+                    if latest.enabled && !latest.disabled_conversations.contains(&conversation_id) {
+                        latest.bind_default(&conversation_id, &cwd, &workspace)?;
+                    }
+                    Ok(())
+                })?;
+                c = config::load_config(&cwd)?.0;
             }
-            .join(conversation_id.chars().take(8).collect::<String>());
-            let vault = target
-                .as_ref()
-                .map(|p| config::vault_for(p, &c.vault_root))
-                .or_else(|| (!c.vault_root.is_empty()).then(|| config::expand_path(&c.vault_root)));
-            json!({"bound":target.is_some(),"sessionDir":target,"suggestedDir":suggested,"vaultRoot":vault,"configPath":config_path})
+            let target = c.route(&conversation_id, &cwd, &workspace);
+            let migration_required = c
+                .conversation_bindings
+                .get(&conversation_id)
+                .is_some_and(|p| c.central_target(p).is_err());
+            let suggested = c.default_session(&conversation_id, &cwd, &workspace);
+            json!({"bound":target.is_some(),"sessionDir":target,"suggestedDir":suggested,"archiveRoot":c.archive_root_path(),"migrationRequired":migration_required,"disabled":c.disabled_conversations.contains(&conversation_id),"configPath":config_path})
         }
-        Command::Open {
+        Command::Archive { command } => match command {
+            ArchiveCommand::Configure { root } => {
+                let root = config::lexical_path(&root);
+                // Existing archives must pass migration before changing roots.
+                if !c.conversation_bindings.is_empty() && root != c.archive_root_path() {
+                    bail!("use archive migrate-plan/apply to change an archive root with bindings");
+                }
+                config::update_config(&config_path, |c| {
+                    c.archive_root = root.to_string_lossy().into_owned();
+                    Ok(())
+                })?;
+                json!({"archiveRoot":root,"configured":true})
+            }
+            ArchiveCommand::MigratePlan { out, archive_root } => {
+                let plan = archive::plan(&config_path, archive_root.as_deref())?;
+                if out.exists() {
+                    bail!("migration plan output already exists");
+                }
+                storage::atomic_write(&out, &serde_json::to_vec_pretty(&plan)?)?;
+                json!({"plan":out,"planId":plan.plan_id,"sessions":plan.sessions.len(),"sourcesRetained":true})
+            }
+            ArchiveCommand::MigrateApply { plan, backup_dir } => {
+                let plan: archive::MigrationPlan = serde_json::from_slice(&std::fs::read(plan)?)?;
+                archive::apply(&plan, &backup_dir, &config_path)?
+            }
+        },
+        Command::SourceTarget {
             session_dir,
             node_id,
-            mode,
         } => {
-            let file = branchlearn::core::tree::resolve_node_file(&session_dir, &node_id)
-                .context("node file not found")?;
-            let uri = obsidian_uri(&c, &session_dir, &file);
-            if mode == "reveal" {
-                branchlearn::desktop::reveal_file(&file)?;
-            } else {
-                branchlearn::desktop::open_uri(&uri)?;
+            let state = storage::load_state(&session_dir)?;
+            let node = state.nodes.get(&node_id).context("source node not found")?;
+            validate_cid(&node.conversation_id)?;
+            let source = state
+                .conversations
+                .get(&node.conversation_id)
+                .filter(|c| !c.transcript_path.is_empty())
+                .map(|c| PathBuf::from(&c.transcript_path))
+                .unwrap_or_else(|| transcript_for(&node.conversation_id));
+            let turns = transcript::parse_transcript(
+                &source,
+                &node.conversation_id,
+                &c.answer_capture_mode,
+            )?;
+            if !turns
+                .iter()
+                .any(|t| t.user_step == node.user_step && t.assistant_step == node.assistant_step)
+            {
+                bail!("source step mapping is no longer present in the complete transcript");
             }
-            json!({"opened":true,"obsidianUri":uri})
+            json!({"sourceConversationId":node.conversation_id,"userStep":node.user_step,"assistantStep":node.assistant_step,
+                "nativeTurnStartStepIndex":node.user_step,"mappingVerified":true,
+                "navigation":{"conversationSwitch":true,"exactPosition":false,"reason":"installed-host-has-no-sidecar-step-navigation","bridge":"sidecar.ui.toggleConversation","options":{"openSidePanel":false}}})
         }
     };
     if let Some(commit) = storage::take_diagnostic_commit() {

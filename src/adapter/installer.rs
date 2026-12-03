@@ -228,6 +228,9 @@ pub fn install(plugin_dir: &Path, hooks_file: &Path, source: Option<&Path>) -> R
             .context("plugin installation rollback failed")?;
         return Err(error);
     }
+    // Persist the central root in the global/explicit configuration. Workspace
+    // files never participate in automatic archive routing.
+    config::update_config(&config::config_path(&std::env::current_dir()?), |_| Ok(()))?;
     Ok(
         json!({"installed":true,"pluginDir":plugin_dir,"hooksFile":hooks_file,"uiVersion":ui_version,"viewPath":view_path}),
     )
@@ -262,16 +265,15 @@ pub fn doctor(cwd: &Path, plugin_dir: &Path, hooks_file: &Path) -> Result<Value>
     let versioned_assets = installed_ui_version
         .as_ref()
         .is_some_and(|v| ui_view_path == Some(format!("/ui/{v}/").as_str()));
-    let vault_writable = if c.vault_root.is_empty() {
-        None
-    } else {
-        let p = config::expand_path(&c.vault_root);
+    let vault_writable = {
+        let p = c.archive_root_path();
         Some(
-            p.is_dir()
-                && tempfile::Builder::new()
-                    .prefix(".branchlearn-doctor-")
-                    .tempfile_in(p)
-                    .is_ok(),
+            (!p.exists() || p.is_dir())
+                && (!p.exists()
+                    || tempfile::Builder::new()
+                        .prefix(".branchlearn-doctor-")
+                        .tempfile_in(p)
+                        .is_ok()),
         )
     };
     let log = config::app_home().join("hook.log");
@@ -292,6 +294,6 @@ pub fn doctor(cwd: &Path, plugin_dir: &Path, hooks_file: &Path) -> Result<Value>
         && versioned_assets
         && vault_writable != Some(false);
     Ok(
-        json!({"ok":ok,"binary":std::env::current_exe()?,"config":path,"configExists":path.exists(),"vaultWritable":vault_writable,"hookConfigured":hook_ok,"pluginComplete":files_ok,"treePlugins":plugins,"recentLog":recent_log,"installedUiVersion":installed_ui_version,"uiViewPath":ui_view_path,"versionedAssets":versioned_assets}),
+        json!({"ok":ok,"binary":std::env::current_exe()?,"config":path,"configExists":path.exists(),"archiveRoot":c.archive_root_path(),"archiveWritable":vault_writable,"migrationRequired":c.conversation_bindings.values().any(|p|c.central_target(p).is_err()),"hookConfigured":hook_ok,"pluginComplete":files_ok,"treePlugins":plugins,"recentLog":recent_log,"installedUiVersion":installed_ui_version,"uiViewPath":ui_view_path,"versionedAssets":versioned_assets}),
     )
 }

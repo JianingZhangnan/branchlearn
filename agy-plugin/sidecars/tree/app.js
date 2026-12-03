@@ -19,10 +19,11 @@
     revision = null,
     selected = "",
     latest = "",
-    generation = 0,
     busy = false,
     lastBound = null;
-  let activeDiagnostic = null;
+  let activeDiagnostic = null,
+    treeNodes = [];
+  let editingNode = "";
   const paintDiagnostics = new window.BranchLearnPaintDiagnostics(
     (data) => api("diagnostics", data),
     () => activeDiagnostic,
@@ -63,34 +64,40 @@
     $("error").textContent = e.message;
     $("error").hidden = false;
   }
-  async function select(id) {
+  function select(id) {
     selected = id;
     graph.select(id);
-    const ticket = ++generation;
-    try {
-      const n = await api("node", {
-        nodeId: id,
-        diagnosticObservationId: activeDiagnostic?.observationId,
-      });
-      if (ticket !== generation) return;
-      $("detail").hidden = false;
-      $("node-id").textContent = n.nodeId;
-      $("node-title").textContent = n.title;
-      $("node-name").value = n.title === n.nodeId ? "" : n.title;
-      $("question").textContent = n.question;
-      $("answer").textContent = n.answerPreview;
-      $("detail").dataset.version = n.diagnosticNode?.version || "";
-      $("detail").dataset.stateVersion = n.diagnosticNode?.stateVersion || "";
-      $("detail").dataset.observationId = n.diagnosticNode?.observationId || "";
-      paintDiagnostics.capture("detail");
-    } catch (e) {
-      if (ticket === generation) error(e);
-    }
+    const node = treeNodes.find((n) => n.id === id);
+    if (!node) return;
+    $("detail").hidden = false;
+    $("node-id").textContent = id;
+    $("node-title").textContent = node.title;
+    // Preserve an in-progress title edit when polling receives another revision.
+    if (editingNode !== id)
+      $("node-name").value = node.title === id ? "" : node.title;
+    $("detail").dataset.version = node.diagnosticVersion || "";
+    $("detail").dataset.stateVersion = activeDiagnostic?.stateVersion || "";
+    $("detail").dataset.observationId = activeDiagnostic?.observationId || "";
+    paintDiagnostics.capture("title");
   }
-  async function openNode(id = selected, mode = "obsidian") {
+  async function openNode(id = selected) {
     if (!id) return;
     try {
-      await api("open", { nodeId: id, mode });
+      const target = await api("sourceTarget", { nodeId: id });
+      if (!window.sidecar?.ui?.toggleConversation)
+        throw new Error("当前 AGY 未提供原会话切换功能。");
+      // Verified installed bridge: conversation switching only. Do not invent
+      // a step parameter; installed host ignores it. Preserve the normal host
+      // conversation/draft lifecycle and do not create messages/workspaces.
+      window.sidecar.ui.toggleConversation(target.sourceConversationId, {
+        openSidePanel: false,
+      });
+      if (!target.navigation.exactPosition)
+        error(
+          new Error(
+            "已请求打开 AGY 原会话。当前宿主尚未向插件开放原轮次定位，无法自动跳到该条消息。",
+          ),
+        );
     } catch (e) {
       error(e);
     }
@@ -114,7 +121,6 @@
   $("bind-form").addEventListener("submit", (e) => {
     e.preventDefault();
     mutate("bind", {
-      targetDir: $("target").value.trim(),
       importExisting: true,
     });
   });
@@ -124,11 +130,17 @@
       nodeId: selected,
       title: $("node-name").value.trim(),
     });
+    editingNode = "";
     if (selected) select(selected);
   });
   $("unbind").addEventListener("click", () => mutate("unbind", {}));
   $("open").addEventListener("click", () => openNode());
-  $("reveal").addEventListener("click", () => openNode(selected, "reveal"));
+  $("import-history").addEventListener("click", () =>
+    mutate("bind", { importExisting: true }),
+  );
+  $("node-name").addEventListener("input", () => {
+    editingNode = selected;
+  });
   $("fit").addEventListener("click", () => graph.fit());
   $("latest").addEventListener("click", () => graph.focus(latest));
   $("zoom-in").addEventListener("click", () => graph.zoom(1.25));
@@ -157,7 +169,8 @@
         conversation = now;
         revision = null;
         selected = "";
-        generation++;
+        editingNode = "";
+        treeNodes = [];
         graph.reset();
         $("detail").hidden = true;
         $("error").hidden = true;
@@ -176,8 +189,13 @@
       $("empty").hidden = result.bound;
       $("bound").hidden = !result.bound;
       if (!result.bound) {
-        if (lastBound !== false) $("target").value = result.suggestedDir || "";
-        $("status").textContent = "当前对话尚未绑定学习目录";
+        $("status").textContent = result.migrationRequired
+          ? "旧归档等待迁移到中央目录"
+          : "当前会话已暂停归档";
+        $("archive-message").textContent = result.migrationRequired
+          ? "请先完成旧归档迁移；原文件保持完整。"
+          : "开启后会自动使用中央归档目录。";
+        $("bind-form").hidden = !!result.migrationRequired;
         lastBound = false;
         return;
       }
@@ -199,6 +217,7 @@
             a.assistant_step - b.assistant_step,
         );
         latest = ordered.at(-1)?.id || "";
+        treeNodes = result.nodes;
         graph.render(result.nodes, result.edges, latest);
         $("canvas").dataset.treeVersion = activeDiagnostic?.treeVersion || "";
         $("no-nodes").hidden = result.nodes.length > 0;
