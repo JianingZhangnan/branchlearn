@@ -16,23 +16,21 @@ use windows::Win32::{
     UI::WindowsAndMessaging::*,
 };
 
+#[path = "native_input_policy.rs"]
+mod policy;
+use policy::{ActiveInput, MouseEvent, MouseKind, Observation, OwnedClick};
+
 pub const POLICY: &str = "pointer-motion-allowed-v1";
-struct Click {
-    point: POINT,
-    remaining: u8,
-    started: Instant,
-}
 struct State {
     tag: usize,
-    intervention: AtomicU32,
-    sequence: AtomicU64,
+    active: ActiveInput,
     moves: AtomicU64,
     own_moves: AtomicU64,
     own_buttons: AtomicU64,
     alive: AtomicBool,
     stop: AtomicBool,
     thread_id: AtomicU32,
-    own: Mutex<Option<Click>>,
+    own: Mutex<Option<OwnedClick>>,
 }
 thread_local! {static INPUT:RefCell<Option<Arc<State>>>=const {RefCell::new(None)};}
 
@@ -45,55 +43,37 @@ unsafe extern "system" fn mouse(code: i32, wparam: WPARAM, lparam: LPARAM) -> LR
             };
             let message = wparam.0 as u32;
             let event = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
-            if message == WM_MOUSEMOVE || message == WM_NCMOUSEMOVE {
+            let kind = match message {
+                WM_MOUSEMOVE | WM_NCMOUSEMOVE => MouseKind::Move,
+                WM_LBUTTONDOWN => MouseKind::LeftDown,
+                WM_LBUTTONUP => MouseKind::LeftUp,
+                WM_MOUSEWHEEL | WM_MOUSEHWHEEL => MouseKind::Wheel,
+                _ => MouseKind::OtherButton,
+            };
+            let observed = policy::observe_mouse(
+                &state.own,
+                state.tag,
+                MouseEvent {
+                    kind,
+                    injected: event.flags & LLMHF_INJECTED != 0,
+                    tag: event.dwExtraInfo,
+                    x: event.pt.x,
+                    y: event.pt.y,
+                },
+                Instant::now(),
+            );
+            if let Observation::Move { owned } = observed {
                 state.moves.fetch_add(1, Ordering::Relaxed);
-                if event.flags & LLMHF_INJECTED != 0 && event.dwExtraInfo == state.tag {
+                if owned {
                     state.own_moves.fetch_add(1, Ordering::Relaxed);
                 }
                 return;
             }
-            let own = event.flags & LLMHF_INJECTED != 0
-                && event.dwExtraInfo == state.tag
-                // All holders only read/write this tiny in-memory record. None
-                // performs I/O, UIA calls or waits while holding it. Reliable
-                // synchronization prevents finish_click polling from turning
-                // an owned event into a spurious user-intervention event.
-                && state.own.lock().is_ok_and(|mut expected| {
-                    let Some(click) = expected.as_mut() else {
-                        return false;
-                    };
-                    let expected_message = if click.remaining == 2 {
-                        WM_LBUTTONDOWN
-                    } else {
-                        WM_LBUTTONUP
-                    };
-                    if click.started.elapsed() > Duration::from_millis(500)
-                        || click.remaining == 0
-                        || expected_message != message
-                        || (click.point.x as i64 - event.pt.x as i64).abs() > 1
-                        || (click.point.y as i64 - event.pt.y as i64).abs() > 1
-                    {
-                        return false;
-                    }
-                    click.remaining -= 1;
-                    true
-                });
+            let own = observed == Observation::OwnedButton;
             if own {
                 state.own_buttons.fetch_add(1, Ordering::Relaxed);
-            } else {
-                state.sequence.fetch_add(1, Ordering::SeqCst);
-                let kind = if message == WM_MOUSEWHEEL || message == WM_MOUSEHWHEEL {
-                    2
-                } else {
-                    1
-                };
-                let _ = state.intervention.compare_exchange(
-                    0,
-                    kind,
-                    Ordering::SeqCst,
-                    Ordering::SeqCst,
-                );
             }
+            state.active.mouse(&observed);
         });
     }
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
@@ -102,11 +82,7 @@ unsafe extern "system" fn keyboard(code: i32, wparam: WPARAM, lparam: LPARAM) ->
     if code >= 0 {
         INPUT.with(|slot| {
             if let Some(state) = slot.borrow().as_ref() {
-                state.sequence.fetch_add(1, Ordering::SeqCst);
-                let _ =
-                    state
-                        .intervention
-                        .compare_exchange(0, 3, Ordering::SeqCst, Ordering::SeqCst);
+                state.active.keyboard();
             }
         });
     }
@@ -129,8 +105,7 @@ impl InputMonitor {
     pub fn start(tag: usize) -> Result<Self> {
         let state = Arc::new(State {
             tag,
-            intervention: AtomicU32::new(0),
-            sequence: AtomicU64::new(0),
+            active: ActiveInput::default(),
             moves: AtomicU64::new(0),
             own_moves: AtomicU64::new(0),
             own_buttons: AtomicU64::new(0),
@@ -193,7 +168,7 @@ impl InputMonitor {
             self.state.alive.load(Ordering::SeqCst),
             "input observer unavailable"
         );
-        let kind = self.state.intervention.load(Ordering::SeqCst);
+        let kind = self.state.active.kind();
         ensure!(
             kind == 0,
             "navigation cancelled: {}",
@@ -207,7 +182,7 @@ impl InputMonitor {
         Ok(())
     }
     pub fn sequence(&self) -> u64 {
-        self.state.sequence.load(Ordering::SeqCst)
+        self.state.active.sequence()
     }
     pub fn restoration_epoch(&self) -> Result<u64> {
         let started = Instant::now();
@@ -225,8 +200,7 @@ impl InputMonitor {
                 quiet = Instant::now();
             }
             if !held
-                && (self.state.intervention.load(Ordering::SeqCst) == 0
-                    || quiet.elapsed() >= Duration::from_millis(120))
+                && (self.state.active.kind() == 0 || quiet.elapsed() >= Duration::from_millis(120))
             {
                 return Ok(epoch);
             }
@@ -243,7 +217,7 @@ impl InputMonitor {
             "input observer unavailable"
         );
         ensure!(
-            self.sequence() == epoch,
+            self.state.active.unchanged(epoch),
             "layout restoration interrupted by new active input"
         );
         Ok(())
@@ -258,11 +232,8 @@ impl InputMonitor {
             .state
             .own
             .lock()
-            .map_err(|_| anyhow::anyhow!("input observer state unavailable"))? = Some(Click {
-            point,
-            remaining: 2,
-            started: Instant::now(),
-        });
+            .map_err(|_| anyhow::anyhow!("input observer state unavailable"))? =
+            Some(OwnedClick::new(point.x, point.y, Instant::now()));
         Ok(self.state.tag)
     }
     pub fn finish_click(&self, restoration: Option<u64>) -> Result<()> {
@@ -278,7 +249,7 @@ impl InputMonitor {
                 .own
                 .lock()
                 .map_err(|_| anyhow::anyhow!("input observer state unavailable"))?;
-            if own.as_ref().is_some_and(|click| click.remaining == 0) {
+            if own.as_ref().is_some_and(OwnedClick::complete) {
                 *own = None;
                 return Ok(());
             }
@@ -291,7 +262,7 @@ impl InputMonitor {
         }
     }
     pub fn snapshot(&self) -> serde_json::Value {
-        let kind = self.state.intervention.load(Ordering::SeqCst);
+        let kind = self.state.active.kind();
         let moves = self.state.moves.load(Ordering::Relaxed);
         let own = self.state.own_moves.load(Ordering::Relaxed);
         serde_json::json!({"policy":POLICY,"pointerMoves":moves,"ownedPointerMoves":own,
