@@ -36,8 +36,13 @@ private and unchanged; new evidence uses a separate date directory.
 5. Verify preview and raw Markdown removal, solid/merge dashed edges, source
    highlighting, fit/latest and title editing. Double-click must navigate the
    native AGY conversation to the actual source user step, with draft preserved.
-   A conversation-only switch, guessed URI, API success or UI automation used as
-   the product implementation does not pass exact-position acceptance.
+   A conversation-only switch, guessed URI or API success does not pass
+   exact-position acceptance. The user now authorizes a standalone Windows UIA
+   companion: authenticated node resolution, unique CID/window identity, fresh
+   semantic native turn target, actual content/viewport verification and owned
+   right-panel restoration. CUA is an independent acceptance tool, never a
+   runtime dependency. Preserve the original left Toggle Sidebar and remove
+   the unrequested extra question-navigation overlay.
 6. Repeat sync/Hook; compare node, anchor and media counts/hashes; record timings.
 7. Review the actual PR head and publish only sanitized reproducible findings;
    rerun against changed heads. Do not merge either PR.
