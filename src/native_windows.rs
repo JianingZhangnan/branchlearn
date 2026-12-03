@@ -932,6 +932,59 @@ fn source_visible(uia: &Uia, cid: &str, question: &str) -> Result<SourceProof> {
     Ok(matches.remove(0))
 }
 
+fn settled_source(
+    uia: &Uia,
+    guard: &mut Guard,
+    cid: &str,
+    question: &str,
+    seconds: u64,
+    mut check: impl FnMut(&SourceProof) -> Result<()>,
+) -> Result<SourceProof> {
+    let mut anchor: Option<RECT> = None;
+    let mut samples = 0;
+    let mut since = Instant::now();
+    wait(uia, guard, seconds, || {
+        let proof = match source_visible(uia, cid, question) {
+            Ok(proof) => proof,
+            Err(error) => {
+                anchor = None;
+                samples = 0;
+                return Err(error);
+            }
+        };
+        if let Err(error) = check(&proof) {
+            anchor = None;
+            samples = 0;
+            return Err(error);
+        }
+        let r = proof.rect;
+        let same = anchor.is_some_and(|a| {
+            [
+                (a.left as i64 - r.left as i64).abs(),
+                (a.top as i64 - r.top as i64).abs(),
+                (a.right as i64 - r.right as i64).abs(),
+                (a.bottom as i64 - r.bottom as i64).abs(),
+            ]
+            .iter()
+            .all(|distance| *distance <= 4)
+        });
+        if same {
+            samples += 1;
+        } else {
+            anchor = Some(r);
+            samples = 1;
+            since = Instant::now();
+        }
+        // Keep one anchor across the entire window: cumulative slow drift
+        // restarts settling rather than passing pairwise comparisons.
+        ensure!(
+            samples >= 3 && since.elapsed() >= Duration::from_millis(240),
+            "waiting for source scrolling and layout to settle"
+        );
+        Ok(proof)
+    })
+}
+
 #[derive(Default)]
 struct Layout {
     hidden: bool,
@@ -1125,7 +1178,7 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
         let method = uia.invoke(cid, &label, &mut guard, false)?;
         phase = "verify-position";
         emit(json!({"state":"progress","requestId":request,"phase":phase}))?;
-        let positioned = wait(&uia, &mut guard, 7, || {
+        wait(&uia, &mut guard, 7, || {
             let proof = source_visible(&uia, cid, &target.question)?;
             ensure!(
                 live.saw(&label) || proof.exact_user_bubble && (proof.at_native_start || unique_full_question) && target_current(&uia,cid,&label)?,
@@ -1133,26 +1186,23 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
             );
             Ok(proof)
         })?;
-        // Native smooth scrolling must settle, and input values must not change.
-        std::thread::sleep(Duration::from_millis(180));
-        guard.check(&uia)?;
-        let stable = source_visible(&uia, cid, &target.question)?;
+        // A first valid observation can arrive during smooth scroll/reflow.
+        // Await consecutive actual samples with the original four-pixel bound.
+        let stable = settled_source(&uia, &mut guard, cid, &target.question, 5, |proof| {
+            let selected = target_current(&uia, cid, &label)?;
+            ensure!(selected, "native target changed while scrolling");
+            ensure!(
+                live.saw(&label)
+                    || proof.exact_user_bubble && (proof.at_native_start || unique_full_question),
+                "source position proof changed while scrolling"
+            );
+            ensure!(
+                uia.inputs(cid)?[0].1 == draft,
+                "composer changed during navigation"
+            );
+            Ok(())
+        })?;
         let selected = target_current(&uia, cid, &label)?;
-        ensure!(
-            live.saw(&label)
-                || stable.exact_user_bubble
-                    && (stable.at_native_start || unique_full_question)
-                    && selected,
-            "native target changed before source position stabilized"
-        );
-        ensure!(
-            (stable.rect.top - positioned.rect.top).abs() <= 4,
-            "native source is still moving"
-        );
-        ensure!(
-            uia.inputs(cid)?[0].1 == draft,
-            "composer changed during navigation"
-        );
         Ok(
             json!({"ok":true,"receipt":"native-uia-source-visible","requestId":request,"conversationId":cid,
             "userStep":target.user_step,"ordinal":mapping.ordinal,"total":mapping.total,"method":method,
@@ -1170,8 +1220,7 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
         let _ = emit(json!({"state":"progress","requestId":request,"phase":phase}));
         // Verify again after the actual split reflow, never certify a source
         // that the restored tree covers. This also covers maximized starts.
-        let final_proof = wait(&uia, &mut guard, 3, || {
-            source_visible(&uia, cid, &target.question)?;
+        let final_proof = settled_source(&uia, &mut guard, cid, &target.question, 3, |_| {
             ensure!(
                 uia.button(cid, "Restore Pane").is_err(),
                 "source is covered by maximized tree"
