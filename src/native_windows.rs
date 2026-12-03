@@ -230,7 +230,7 @@ struct Uia {
 struct Observation {
     cid: String,
     document: IUIAutomationElement,
-    inputs: Option<Vec<(IUIAutomationElement, String)>>,
+    inputs: Option<Vec<IUIAutomationElement>>,
 }
 struct ObservationScope<'a>(&'a RefCell<Option<Observation>>);
 impl Drop for ObservationScope<'_> {
@@ -267,7 +267,8 @@ impl Uia {
         });
         let _scope = ObservationScope(&self.observation);
         let inputs = self.inputs(cid)?;
-        self.observation.borrow_mut().as_mut().unwrap().inputs = Some(inputs);
+        self.observation.borrow_mut().as_mut().unwrap().inputs =
+            Some(inputs.into_iter().map(|(element, _)| element).collect());
         // One coherent, freshly bound document/composer per sample. The scope
         // discards every proxy on success or error; the next sample reacquires.
         read()
@@ -376,7 +377,9 @@ impl Uia {
         if let Some(sample) = self.observation.borrow().as_ref() {
             ensure!(sample.cid == cid, "native observation conversation changed");
             if let Some(inputs) = &sample.inputs {
-                return Ok(inputs.clone());
+                // Share discovery, not values: re-read the SAME composer's
+                // live value at the final draft check without another tree walk.
+                return inputs.iter().cloned().map(Self::input_value).collect();
             }
         }
         let doc = self.document(cid)?;
@@ -388,22 +391,23 @@ impl Uia {
                 unsafe { e.CurrentControlType() }
                     .is_ok_and(|t| t == UIA_ComboBoxControlTypeId || t == UIA_EditControlTypeId)
             })
-            .map(|e| {
-                // An unavailable provider is not an empty draft. Propagate
-                // staleness so the entire observation is reacquired/retried.
-                let property = unsafe { e.GetCurrentPropertyValue(UIA_ValueValuePropertyId) }
-                    .context("read native composer value")?;
-                let v = BSTR::try_from(&property)
-                    .context("native composer value is unavailable")?
-                    .to_string();
-                Ok((e, v))
-            })
+            .map(Self::input_value)
             .collect::<Result<_>>()?;
         ensure!(
             inputs.len() == 1,
             "multiple or unavailable native conversation inputs"
         );
         Ok(inputs)
+    }
+    fn input_value(e: IUIAutomationElement) -> Result<(IUIAutomationElement, String)> {
+        // An unavailable provider is not an empty draft. Propagate staleness
+        // so the entire observation is discarded and reacquired on retry.
+        let property = unsafe { e.GetCurrentPropertyValue(UIA_ValueValuePropertyId) }
+            .context("read native composer value")?;
+        let v = BSTR::try_from(&property)
+            .context("native composer value is unavailable")?
+            .to_string();
+        Ok((e, v))
     }
     fn invoke(&self, cid: &str, label: &str, guard: &mut Guard, restoring: bool) -> Result<String> {
         self.activate(cid, label, guard, restoring, false)
