@@ -27,7 +27,22 @@ runs both native API and CLI contracts.
 
 The binary can come from another worktree. Missing binaries are an error, never a
 passing/skipped acceptance run. Every test uses a temporary config, isolated home,
-and disposable vault. Install tests never target the user's real AGY configuration.
+and disposable central archive root. Install tests never target the user's real AGY configuration.
+
+The December 3 contract removes question/quote/answer previews and Obsidian
+double-click behavior. Selection edits titles locally; double-click resolves the
+original conversation and source step. Exact native-turn navigation remains an
+explicit capability gap until a supported host bridge is deployed and verified
+in the real application. Offline bridge fixtures do not establish that result.
+Archives require explicit learning activation and use only the configured central
+root; workspace configuration cannot redirect them. Migration tests cover backups,
+hash verification, conflicts, retry receipts and configuration updates. Directory
+alias tests accept a legitimate root alias and reject child aliases escaping it.
+
+The current suite discovers 94 Python tests plus 5 Rust public-API tests. Hosted
+CI explicitly skips 19 installed-SDK tests (13 SidecarHttp + 6 DiagnosticHttp);
+those must run locally. Counts describe coverage, not a passing result: consult
+the exact-head run and private acceptance report for failures and real-app gates.
 
 `acceptance-matrix.md` tracks specification coverage and required manual evidence.
 The real-app checklist is separate from automated results: CLI success does not

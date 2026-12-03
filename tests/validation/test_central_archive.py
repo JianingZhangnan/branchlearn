@@ -1,7 +1,9 @@
 """Revised central-archive and source-identity acceptance, invented data only."""
 import hashlib
 import json
+import os
 from pathlib import Path
+import subprocess
 import unittest
 
 from fixtures import CID, ROOT_TEXT, OTHER_TEXT, turn
@@ -9,6 +11,45 @@ from test_cli_contract import CliContract
 
 
 class CentralArchive(CliContract):
+    def directory_alias(self, alias, target):
+        if os.name == 'nt':
+            # Junction creation needs no symlink privilege on Windows runners.
+            env = dict(self.env, BL_TEST_ALIAS=str(alias), BL_TEST_TARGET=str(target))
+            result = subprocess.run(['powershell', '-NoProfile', '-Command',
+                'New-Item -ItemType Junction -Path $env:BL_TEST_ALIAS '
+                '-Target $env:BL_TEST_TARGET | Out-Null'],
+                env=env, capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        else:
+            alias.symlink_to(target, target_is_directory=True)
+
+    def test_new_central_child_under_existing_root_alias(self):
+        alias = self.root / 'archive-alias'
+        self.directory_alias(alias, self.vault)
+        self.configure(archive_root=str(alias), conversation_bindings={})
+        target = alias / 'new-session'
+        self.assertFalse(target.exists())
+        self.run_cli('bind', CID, target)
+        resolved = self.resolve()
+        self.assertTrue(resolved['bound'])
+        self.assertEqual(Path(resolved['sessionDir']).resolve(), target.resolve())
+        self.write(turn(0, 'new aliased archive', ROOT_TEXT))
+        self.hook()
+        self.assertEqual(len(json.loads((target / '.branchlearn/state.json').read_text(
+            encoding='utf-8'))['nodes']), 1)
+
+    def test_central_child_alias_cannot_escape_into_project(self):
+        outside = self.root / 'ordinary-project'
+        outside.mkdir()
+        alias = self.vault / 'escape-alias'
+        self.directory_alias(alias, outside)
+        self.configure(conversation_bindings={})
+        before = self.config.read_bytes()
+        result = self.run_cli('bind', CID, alias / 'new-session', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.config.read_bytes(), before)
+        self.assertEqual(list(outside.iterdir()), [])
+
     def resolve(self, cid=CID, *workspaces):
         args = ['resolve', cid]
         for item in workspaces:
