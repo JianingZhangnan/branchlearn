@@ -153,6 +153,9 @@ impl Config {
         if self.archive_root.trim().is_empty() {
             bail!("archive_root must not be empty");
         }
+        if !Path::new(&expand_variables(&self.archive_root)).is_absolute() {
+            bail!("archive_root must be an absolute central directory");
+        }
         if !["lca", "first_quote", "last_quote"].contains(&self.multi_quote_policy.as_str()) {
             bail!("invalid multi_quote_policy");
         }
@@ -239,10 +242,41 @@ impl Config {
         if let Some(p) = self.conversation_bindings.get(cid) {
             return self.central_target(p).ok();
         }
-        Some(self.default_session(cid, cwd, workspaces))
+        if self.activation_mode != "workspace_allowlist" {
+            return None;
+        }
+        let paths: Vec<_> = std::iter::once(lexical_path(cwd))
+            .chain(workspaces.iter().map(|p| {
+                url::Url::parse(p)
+                    .ok()
+                    .and_then(|u| u.to_file_path().ok())
+                    .unwrap_or_else(|| expand_path(p))
+            }))
+            .collect();
+        if paths.iter().any(|p| {
+            self.workspace_denylist
+                .iter()
+                .any(|d| path_under(p, &expand_path(d)))
+        }) {
+            return None;
+        }
+        if !paths.iter().any(|p| {
+            self.workspace_allowlist
+                .iter()
+                .any(|d| path_under(p, &expand_path(d)))
+        }) {
+            return None;
+        }
+        self.central_target(&self.default_session(cid, cwd, workspaces).to_string_lossy())
+            .ok()
     }
     pub fn legacy_target(&self, value: &str) -> PathBuf {
-        self.target(value)
+        let expanded = expand_variables(value);
+        if Path::new(&expanded).is_absolute() {
+            lexical_path(Path::new(&expanded))
+        } else {
+            lexical_path(&self.archive_root_path().join(expanded))
+        }
     }
     pub fn bind_default(
         &mut self,
@@ -274,12 +308,7 @@ pub fn decode_config(bytes: &[u8]) -> Result<Config> {
         let bindings = c
             .conversation_bindings
             .iter()
-            .map(|(id, p)| {
-                (
-                    id.clone(),
-                    c.legacy_target(p).to_string_lossy().into_owned(),
-                )
-            })
+            .map(|(id, p)| (id.clone(), c.target(p).to_string_lossy().into_owned()))
             .collect();
         c.conversation_bindings = bindings;
     }

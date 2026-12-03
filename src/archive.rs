@@ -151,7 +151,10 @@ pub fn plan(config_path: &Path, root: Option<&Path>) -> Result<MigrationPlan> {
         if !source.is_dir() {
             bail!("legacy bound archive is missing; preserve binding for manual recovery");
         }
-        sources.entry(source).or_default().push(cid.clone());
+        sources
+            .entry(source.canonicalize()?)
+            .or_default()
+            .push(cid.clone());
     }
     let mut sessions = Vec::new();
     for (source, conversations) in sources {

@@ -248,18 +248,6 @@ fn run(cli: Cli) -> Result<()> {
             workspace,
         } => {
             validate_cid(&conversation_id)?;
-            if c.enabled
-                && !c.disabled_conversations.contains(&conversation_id)
-                && !c.conversation_bindings.contains_key(&conversation_id)
-            {
-                config::update_config(&config_path, |latest| {
-                    if latest.enabled && !latest.disabled_conversations.contains(&conversation_id) {
-                        latest.bind_default(&conversation_id, &cwd, &workspace)?;
-                    }
-                    Ok(())
-                })?;
-                c = config::load_config(&cwd)?.0;
-            }
             let target = c.route(&conversation_id, &cwd, &workspace);
             let migration_required = c
                 .conversation_bindings

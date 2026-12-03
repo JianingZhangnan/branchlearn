@@ -93,12 +93,13 @@ pub fn run_json(json: &str) -> Result<()> {
             .contains(&input.termination_reason)
         && !c.disabled_conversations.contains(&input.conversation_id)
         && !c.conversation_bindings.contains_key(&input.conversation_id)
+        && c.route(&input.conversation_id, &cwd, &input.workspace_paths)
+            .is_some()
     {
         config::update_config(&path, |latest| {
-            if latest.enabled
-                && !latest
-                    .disabled_conversations
-                    .contains(&input.conversation_id)
+            if latest
+                .route(&input.conversation_id, &cwd, &input.workspace_paths)
+                .is_some()
             {
                 latest.bind_default(&input.conversation_id, &cwd, &input.workspace_paths)?;
             }
