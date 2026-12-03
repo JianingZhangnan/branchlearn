@@ -43,7 +43,9 @@ fn main() {
     #[cfg(not(windows))]
     let result: anyhow::Result<()> = {
         let _ = cli;
-        anyhow::bail!("native timeline navigation requires Windows");
+        Err(anyhow::anyhow!(
+            "native timeline navigation requires Windows"
+        ))
     };
     if let Err(error) = result {
         eprintln!("{error:#}");

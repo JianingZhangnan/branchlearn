@@ -24,7 +24,7 @@ use windows::{
                 PROCESS_QUERY_LIMITED_INFORMATION,
             },
         },
-        UI::{Accessibility::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
+        UI::{Accessibility::*, HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
     },
 };
 
@@ -86,6 +86,8 @@ struct Apartment;
 impl Apartment {
     fn new() -> Result<Self> {
         unsafe {
+            // UIA, hit testing, and clicks share physical pixels in this helper.
+            SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)?;
             CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
         }
         Ok(Self)
@@ -548,6 +550,8 @@ fn parse_turn_label(label: &str) -> Option<(usize, usize)> {
 #[windows::core::implement(IUIAutomationEventHandler)]
 struct LiveHandler {
     messages: Arc<Mutex<Vec<String>>>,
+    expected: String,
+    api: IUIAutomation,
 }
 impl IUIAutomationEventHandler_Impl for LiveHandler_Impl {
     fn HandleAutomationEvent(
@@ -556,12 +560,37 @@ impl IUIAutomationEventHandler_Impl for LiveHandler_Impl {
         _: UIA_EVENT_ID,
     ) -> windows::core::Result<()> {
         if let Some(sender) = sender.as_ref() {
-            let text = name(sender);
-            if parse_turn_label(&text).is_some()
+            let mut text = name(sender);
+            // Chromium can emit on an unnamed aria-live container; its Text
+            // child, rather than the container Name, carries the announcement.
+            if text != self.expected {
+                let condition = unsafe {
+                    self.api.CreatePropertyCondition(
+                        UIA_NamePropertyId,
+                        &self.expected.as_str().into(),
+                    )?
+                };
+                if let Ok(children) = unsafe { sender.FindAll(TreeScope_Descendants, &condition) } {
+                    let count = unsafe { children.Length()? };
+                    if count <= 8
+                        && (0..count).any(|i| {
+                            unsafe { children.GetElement(i) }.is_ok_and(|e| {
+                                unsafe { e.CurrentControlType() }.ok()
+                                    != Some(UIA_ButtonControlTypeId)
+                            })
+                        })
+                    {
+                        text = self.expected.clone();
+                    }
+                }
+            }
+            if text == self.expected
                 && unsafe { sender.CurrentControlType()? } != UIA_ButtonControlTypeId
             {
                 if let Ok(mut messages) = self.messages.lock() {
-                    messages.push(text);
+                    if messages.len() < 16 {
+                        messages.push(text);
+                    }
                 }
             }
         }
@@ -575,11 +604,13 @@ struct LiveObserver {
     messages: Arc<Mutex<Vec<String>>>,
 }
 impl LiveObserver {
-    fn new(uia: &Uia, cid: &str) -> Result<Self> {
+    fn new(uia: &Uia, cid: &str, label: &str) -> Result<Self> {
         let doc = uia.document(cid)?;
         let messages = Arc::new(Mutex::new(vec![]));
         let handler: IUIAutomationEventHandler = LiveHandler {
             messages: messages.clone(),
+            expected: label.to_owned(),
+            api: uia.api.clone(),
         }
         .into();
         unsafe {
@@ -623,6 +654,15 @@ fn source_visible(uia: &Uia, cid: &str, question: &str) -> Result<RECT> {
     );
     let doc = uia.document(cid)?;
     let doc_rect = rect(&doc)?;
+    let rails: Vec<_> = uia
+        .named(&doc, "Conversation turns")?
+        .into_iter()
+        .filter(|e| visible(e) && uia.is_native(e, cid))
+        .collect();
+    ensure!(rails.len() == 1, "native content viewport is ambiguous");
+    let content_left = rect(&rails[0])?.right;
+    let input = uia.inputs(cid)?;
+    let input_top = rect(&input[0].0)?.top;
     let mut matches = vec![];
     let cache = unsafe { uia.api.CreateCacheRequest()? };
     unsafe {
@@ -650,12 +690,34 @@ fn source_visible(uia: &Uia, cid: &str, question: &str) -> Result<RECT> {
             || r.bottom <= r.top
             || r.top < doc_rect.top + 60
             || r.bottom > doc_rect.bottom - 35
+            || r.left < content_left
+            || r.bottom > input_top
         {
             continue;
         }
         let n = unsafe { e.CachedName()? }.to_string();
         let n = navigation::normalize(&n);
         if n.is_empty() || !uia.is_native(&e, cid) {
+            continue;
+        }
+        let walker = unsafe { uia.api.ControlViewWalker()? };
+        let mut ancestor = e.clone();
+        let mut editable = false;
+        for _ in 0..80 {
+            let ty = unsafe { ancestor.CurrentControlType()? };
+            if ty == UIA_EditControlTypeId || ty == UIA_ComboBoxControlTypeId {
+                editable = true;
+                break;
+            }
+            if ty == UIA_DocumentControlTypeId {
+                break;
+            }
+            match unsafe { walker.GetParentElement(&ancestor) } {
+                Ok(parent) => ancestor = parent,
+                Err(_) => break,
+            }
+        }
+        if editable {
             continue;
         }
         visible_text.push((r, n));
@@ -803,7 +865,7 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
         let draft = before[0].1.clone();
         layout.hide(&uia, cid, &mut guard)?;
         let (mapping, label) = wait(&uia, &mut guard, 4, || turn_mapping(&uia, cid, &target))?;
-        let live = LiveObserver::new(&uia, cid)?;
+        let live = LiveObserver::new(&uia, cid, &label)?;
         let method = uia.invoke(cid, &label, &mut guard, false)?;
         let positioned = wait(&uia, &mut guard, 7, || {
             ensure!(
