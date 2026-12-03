@@ -527,7 +527,10 @@ impl Guard {
             let _ = tx.send(());
         });
         Ok(Self {
-            input: InputMonitor::start((u64::from_str_radix(&request[..16], 16)? as usize) | 1)?,
+            input: InputMonitor::start(native_input::click_tag(u64::from_str_radix(
+                &request[..16],
+                16,
+            )?))?,
             restore_epoch: 0,
             started: Instant::now(),
             cancel,

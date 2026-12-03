@@ -21,6 +21,7 @@ mod policy;
 use policy::{ActiveInput, MouseEvent, MouseKind, Observation, OwnedClick};
 
 pub const POLICY: &str = "pointer-motion-allowed-v1";
+pub use policy::click_tag;
 struct State {
     tag: usize,
     active: ActiveInput,
@@ -31,6 +32,7 @@ struct State {
     stop: AtomicBool,
     thread_id: AtomicU32,
     own: Mutex<Option<OwnedClick>>,
+    first_rejected: Mutex<Option<serde_json::Value>>,
 }
 thread_local! {static INPUT:RefCell<Option<Arc<State>>>=const {RefCell::new(None)};}
 
@@ -50,7 +52,7 @@ unsafe extern "system" fn mouse(code: i32, wparam: WPARAM, lparam: LPARAM) -> LR
                 WM_MOUSEWHEEL | WM_MOUSEHWHEEL => MouseKind::Wheel,
                 _ => MouseKind::OtherButton,
             };
-            let observed = policy::observe_mouse(
+            let (observed, reason) = policy::observe_mouse_detailed(
                 &state.own,
                 state.tag,
                 MouseEvent {
@@ -72,6 +74,14 @@ unsafe extern "system" fn mouse(code: i32, wparam: WPARAM, lparam: LPARAM) -> LR
             let own = observed == Observation::OwnedButton;
             if own {
                 state.own_buttons.fetch_add(1, Ordering::Relaxed);
+            } else if let Ok(mut first) = state.first_rejected.lock() {
+                if first.is_none() {
+                    *first = Some(serde_json::json!({"ownershipRejection":reason,
+                        "injected":event.flags & LLMHF_INJECTED != 0,
+                        "tagMatches":event.dwExtraInfo == state.tag,
+                        "event":match message {WM_LBUTTONDOWN=>"left-down",WM_LBUTTONUP=>"left-up",
+                            WM_MOUSEWHEEL|WM_MOUSEHWHEEL=>"wheel",_=>"other-button"}}));
+                }
             }
             state.active.mouse(&observed);
         });
@@ -113,6 +123,7 @@ impl InputMonitor {
             stop: AtomicBool::new(false),
             thread_id: AtomicU32::new(0),
             own: Mutex::new(None),
+            first_rejected: Mutex::new(None),
         });
         let worker_state = state.clone();
         let (ready_tx, ready_rx) = mpsc::channel();
@@ -267,6 +278,7 @@ impl InputMonitor {
         let own = self.state.own_moves.load(Ordering::Relaxed);
         serde_json::json!({"policy":POLICY,"pointerMoves":moves,"ownedPointerMoves":own,
             "externalPointerMoves":moves.saturating_sub(own),"ownedButtonEvents":self.state.own_buttons.load(Ordering::Relaxed),
+            "firstRejectedMouseEvent":self.state.first_rejected.lock().ok().and_then(|first| first.clone()),
             "intervention":match kind {0=>"none",1=>"mouse-button",2=>"mouse-wheel",3=>"keyboard",_=>"unknown"}})
     }
 }

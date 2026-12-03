@@ -22,6 +22,12 @@ pub struct MouseEvent {
     pub x: i32,
     pub y: i32,
 }
+/// Windows can forward injected input through a 32-bit compatibility path.
+/// Generate a positive 31-bit tag at the source instead of accepting truncated
+/// aliases of a larger tag in the observer. Full equality remains mandatory.
+pub fn click_tag(request_prefix: u64) -> usize {
+    ((request_prefix as u32 & 0x7fff_ffff) | 1) as usize
+}
 #[derive(Debug, PartialEq, Eq)]
 pub enum Observation {
     Move { owned: bool },
@@ -83,42 +89,68 @@ impl OwnedClick {
 
 /// The same classifier used by the live callback. Lock holders perform only
 /// memory operations, so contention never changes an owned event's identity.
+#[allow(dead_code)] // Stable, side-effect-free QA entry point into the live classifier.
 pub fn observe_mouse(
     own: &Mutex<Option<OwnedClick>>,
     tag: usize,
     event: MouseEvent,
     now: Instant,
 ) -> Observation {
+    observe_mouse_detailed(own, tag, event, now).0
+}
+
+pub fn observe_mouse_detailed(
+    own: &Mutex<Option<OwnedClick>>,
+    tag: usize,
+    event: MouseEvent,
+    now: Instant,
+) -> (Observation, &'static str) {
     let tagged = event.injected && event.tag == tag;
     if matches!(event.kind, MouseKind::Move) {
-        return Observation::Move { owned: tagged };
+        return (Observation::Move { owned: tagged }, "none");
     }
+    let mut reason = if !event.injected {
+        "not-injected"
+    } else if tagged {
+        "state-unavailable"
+    } else {
+        "tag-mismatch"
+    };
     let owned = tagged
         && own.lock().is_ok_and(|mut record| {
             let Some(click) = record.as_mut() else {
+                reason = "unarmed";
                 return false;
             };
             let ordered = matches!(
                 (click.remaining, event.kind),
                 (2, MouseKind::LeftDown) | (1, MouseKind::LeftUp)
             );
-            if !ordered
-                || now
-                    .checked_duration_since(click.started)
-                    .is_none_or(|age| age > Duration::from_millis(500))
-                || (i64::from(click.x) - i64::from(event.x)).abs() > 1
+            if !ordered {
+                reason = "sequence";
+                return false;
+            }
+            if now
+                .checked_duration_since(click.started)
+                .is_none_or(|age| age > Duration::from_millis(500))
+            {
+                reason = "expired";
+                return false;
+            }
+            if (i64::from(click.x) - i64::from(event.x)).abs() > 1
                 || (i64::from(click.y) - i64::from(event.y)).abs() > 1
             {
+                reason = "position";
                 return false;
             }
             click.remaining -= 1;
             true
         });
     if owned {
-        Observation::OwnedButton
+        (Observation::OwnedButton, "none")
     } else if matches!(event.kind, MouseKind::Wheel) {
-        Observation::Wheel
+        (Observation::Wheel, reason)
     } else {
-        Observation::Button
+        (Observation::Button, reason)
     }
 }
