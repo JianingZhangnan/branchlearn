@@ -3,11 +3,10 @@
 **BranchLearn** 是一个面向 Antigravity（AGY）的引用驱动学习树归档工具。它通过 AGY `Stop` Hook 在后台静默读取对话记录，将线性聊天按 `@[Quote]` 引用位置自动整理为可自由改名、公式无损、支持联合引用（DAG）的 Markdown 笔记树，集中保存在项目与 FPKS 之外的中央归档目录，并在 AGY 侧栏提供唯一的交互式对话树视图。
 
 > **当前版本与状态说明**
-> - **适用版本**：`branchlearn 0.1.0`（Phase 1，核对基线对应 PR #3 最终 head `a8fa2de4363a9d6e946de0014d07368f7c3082f7`、独立测试 `8e4a594`；核对时间：`2026-12-03T06:09-05:00`）。
+> - **适用版本**：`branchlearn 0.1.0`（Phase 1，核对基线对应 PR #3 head `bd533b3552c047fe2117cab318a1374ecf700057`；核对时间：`2026-12-03T09:13-05:00`）。
 > - **实测状态与能力边界**：
->   - **已通过测试与 CI**：P1 合法 `archive_root` 目录别名缺陷已在 `036ea07` 修复；本机独立测试 `126` 项 Python（含 `10` 项前端 caller 测试与 `13` 项事务测试）+ `5` 项 Rust 全部通过，三平台独立 CI（`47090997320`）全绿。
->   - **第 2/3 项实际验收**：移除正文预览、中央归档迁移（`13` 节点哈希核验通过并保留 `bound_only`）与旧目录可逆转存（`17` 个旧文件转存至私有备份、FPKS 旧 `_BranchLearn` 根已不存在、普通笔记保留）均已实际通过；当前已采纳无预览界面的实际刷新保守上界为 `106.621ms`（`< 500ms`）。
->   - **第 1 项原生跳转范围与部署边界**：`a8fa2de` 已具备仅限私有工作区的静态宿主 candidate、前端 caller（检测并严格校验 `navigateToStep` 的 `native-scroll-highlight` 回执）与可逆事务工具（默认只读 `dryrun`、`8` 文件备份、`2` 个目标、精确 SHA-256 校验、检测到活跃 `owner` 拒绝执行）；**但实际运行宿主尚未修改，新版 caller 与静态 candidate 均未部署，精确消息/时间线位置跳转仍未交付**（需待用户批准宿主 `apply`、正常重启及真实环境验收后方能确认）。在未具备宿主 step 能力前，点击/双击仅切换回 AGY 原对话并明确提示精确轮次定位暂不可用。
+>   - **第 2/3 项实际验收与此前基准**：P1 合法 `archive_root` 目录别名已于 `036ea07` 修复；此前 `a8fa2de` / `8e4a594` 独立测试 `126` 项 Python + `5` 项 Rust 全过、三平台独立 CI（`47090997320`）全绿。第 2/3 项（移除正文预览、中央归档迁移 `13` 节点哈希核验通过并保留 `bound_only`、`17` 个旧文件完整可逆转存至私有备份且 FPKS 旧 `_BranchLearn` 根已不存在、普通笔记保留）已实际通过；当前已采纳无预览界面实际刷新保守上界为 `106.621ms`（`< 500ms`）。
+>   - **第 1 项原生时间线跳转（`bd533b3` 新方案，实机验收中）**：已放弃并替代早先“修改 AGY 本体 / `apply` / 重启”的评审方案（用户明确拒绝改动 AGY 本体且未批准旧方案）。`bd533b3` 在**不修改 AGY 与 SDK** 的前提下，接入了独立的 Windows UIA 原生辅助程序 `branchlearn-native.exe`，由侧栏树双击直接调用 AGY 原生左侧时间线圆点机制；**目前真实树双击实机验收仍在进行中，暂不写成已交付**。macOS / Linux 无此 UIA 辅助程序，仅回退切换回 AGY 原对话并提示精确轮次定位暂不可用。
 >   - **Hook 性能限制与历史缺口**：`< 15ms` 门禁继续保留（不放宽要求）——历史 `8c12cca` 在完整持久化落盘下 30 次均值 `C/C: 17.404ms`、`C 源 / D 输出: 15.747ms`（此前 `bdae835` 为 `16.25ms` / `15.47ms`）均未达标，且原 `5` 轮真实 `Stop` 计时缺证。
 >   - **分发与规划边界**：尚未发布正式 GitHub Release，不声称全部 Phase 1 已通过；请从源码构建安装。Phase 2/3 能力（如 `branchlearn fork`、`\qlink`、Obsidian ACP）不属于当前版本范围。
 
@@ -50,8 +49,10 @@ cargo build --release --locked
   $binDir = Join-Path $env:USERPROFILE ".branchlearn\bin"
   New-Item -ItemType Directory -Path $binDir -Force | Out-Null
   Copy-Item .\target\release\branchlearn.exe (Join-Path $binDir "branchlearn.exe") -Force
+  Copy-Item .\target\release\branchlearn-native.exe (Join-Path $binDir "branchlearn-native.exe") -Force
   $env:Path = "$binDir;$env:Path"
   ```
+  > Windows 发布包（`branchlearn-x86_64-pc-windows-msvc.zip`）与源码构建均包含 `branchlearn.exe` 与 `branchlearn-native.exe` 两个可执行文件，请一并放入 `~/.branchlearn/bin/`。
 - **macOS / Linux (sh/bash/zsh)**：
   ```sh
   mkdir -p "$HOME/.branchlearn/bin"
@@ -103,7 +104,7 @@ branchlearn archive configure /path/to/central-archive
 
 1. 在 AGY 中正常聊天提问；需要从某条历史回答继续下钻时，选中对应内容生成 `@[Quote]` 后提问。
 2. 每轮完整回答结束后，`Stop` Hook 自动将节点写入中央归档目录并更新 `_index.md`。
-3. 在 AGY 侧栏“对话树”视图选中节点可编辑标题并保存改名（或点击 **“↗ 打开 AGY 原会话”** / 双击节点切换回原对话；当前宿主下精确轮次定位尚待后续宿主接口支持）。
+3. 在 AGY 侧栏“对话树”视图选中节点可编辑标题并保存改名；点击 **“↗ 打开 AGY 原会话”** 或双击节点时，Windows 下会调用独立原生辅助程序 `branchlearn-native.exe` 驱动 AGY 原生时间线定位（需保持目标 AGY 窗口在前台，过程中会临时隐藏并自动恢复右侧面板；实机验收仍在进行中），macOS / Linux 则回退切换回原对话并提示精确定位暂不可用。
 
 ---
 

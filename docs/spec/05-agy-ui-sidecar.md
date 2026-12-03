@@ -67,7 +67,10 @@
 | `/api/branch/rename` | `{ conversationId, nodeId, title }` | 调用 `branchlearn rename`，校验标题合法性（禁止非法字符），原子重命名并同步邻接双链与 `_index.md` |
 | `/api/branch/bind` | `{ conversationId, importExisting? }` | 不接受任意 `targetDir` 参数；使用 `resolve` 计算的中央目录调用 `branchlearn bind`（若 `migrationRequired` 则拒绝并提示先完成迁移）；默认 `importExisting: true` |
 | `/api/branch/unbind` | `{ conversationId }` | 调用 `branchlearn unbind` 暂停当前会话自动捕获，同时保留中央绑定身份与已有笔记 |
-| `/api/branch/sourceTarget` | `{ conversationId, nodeId }` | 调用 `branchlearn source-target <session_dir> <nodeId>`，校验 `NodeMeta` 中 `sourceConversationId`、`userStep`、`assistantStep` 与完整记录一致，返回 `{ sourceConversationId, userStep, assistantStep, nativeTurnStartStepIndex, mappingVerified, navigation }` |
+| `/api/branch/sourceTarget` | `{ conversationId, nodeId }` | 调用 `branchlearn source-target <session_dir> <nodeId>`，校验 `NodeMeta` 与完整记录一致，返回 `{ sourceConversationId, userStep, assistantStep, nativeTurnStartStepIndex, mappingVerified, timelineMappings, navigation }`（其中 `navigation.nativeHelperAvailable` 指示当前平台/环境 `branchlearn-native.exe` 是否可用） |
+| `/api/branch/sourceNavigate` | `{ conversationId, nodeId, requestId }` | 启动独立 Windows UIA 辅助进程 `branchlearn-native.exe run`（由服务端私有重解析源目录与记录，不接受客户端传入窗口句柄或序号），返回 `{ state: "bound", requestId, sourceConversationId }` |
+| `/api/branch/navigationStatus` | `{ conversationId, requestId }` | 轮询当前原生定位任务状态与回执（完成时校验 `receipt === "native-uia-source-visible"` 与 `layoutRestored === true`） |
+| `/api/branch/navigationCancel` | `{ conversationId, requestId }` | 协作式取消正在进行的定位任务，等待子进程恢复右侧面板布局 |
 
 > 说明：旧版 `/api/branch/node`（正文预览）与 `/api/branch/open`（Obsidian / 资源管理器打开）已移除。另仅供开发/QA 自动化测试使用的 `/api/branch/diagnostics` 默认关闭，不属于常规产品界面能力。
 
@@ -93,9 +96,9 @@
 ### 4.3 交互、原对话回跳与热刷新
 - **单击节点**：下方精简区仅展示节点编号、当前标题、标题编辑框（`保存标题`）与 `↗ 打开 AGY 原会话` 按钮；**不展示问题/引用/回答正文预览**。
 - **双击节点 / 点击 `↗ 打开 AGY 原会话`**：
-  - **目标交互**：跳回 AGY 原对话对应位置（复用原生左侧时间线圆点定位机制）；
-  - **Caller 契约与部署边界**：前端调用 `sourceTarget` 校验 `mappingVerified === true` 与 `nativeTurnStartStepIndex` 后，仅当运行宿主实际提供 `window.sidecar.ui.navigateToStep(CID, startStepIndex)` 时才发起定位，并严格校验 `ok === true`、`receipt === "native-scroll-highlight"`、`requestId` 与 `paneSequence >= 1`（`6000ms` 超时保护，不伪造成功）；未提供该能力时回退调用 `window.sidecar.ui.toggleConversation(sourceConversationId, { openSidePanel: false })` 切换回原对话，并显式提示“当前宿主尚未向插件开放原轮次定位，无法自动跳到该条消息”。
-  - **当前实际交付状态**：虽然 `a8fa2de` 已在私有工作区完成静态宿主 candidate、frontend caller 与可逆事务工具（默认只读 `dryrun`、`8` 文件备份、`2` 目标、精确 SHA-256、活跃 `owner` 拒绝）的离线/事务验证，但**实际运行宿主尚未修改，精确位置跳转仍未正式交付**，需待用户明确批准宿主 `apply`、正常重启及真实环境验收后方可确认。
+  - **目标交互**：跳回 AGY 原对话对应位置（复用 AGY 原生左侧时间线圆点定位机制），且**不修改 AGY 本体或 `sidecar_sdk`**（早先开发评审阶段的宿主静态补丁方案未获批准并已被本方案替代）。
+  - **Windows 原生 UIA 导航（`nativeHelperAvailable === true`）**：前端在标题 `h1` 挂设临时 `aria-label` 请求标记并调用 `/api/branch/sourceNavigate` 启动 `branchlearn-native.exe`（跨会话时先经 `toggleConversation(targetCid, { openSidePanel: true })` 切至源会话），随后轮询 `/api/branch/navigationStatus` 等待 `native-uia-source-visible` 与 `layoutRestored === true` 回执。定位期间需**保持目标 AGY 窗口在前台**（前台丢失或用户操作即安全取消，不修改草稿/输入框或左侧栏），helper 会**临时隐藏/还原右侧面板**以操作原生时间线圆点并校验原提问可见，完成后**自动恢复右侧面板状态**。目前真实树双击实机验收仍在进行中，尚未标记为实机已通过。
+  - **macOS / Linux 及无 helper 回退**：非 Windows 平台无 `branchlearn-native` UIA 辅助程序（`nativeHelperAvailable === false`）；若运行宿主未提供 `sidecar.ui.navigateToStep`，前端仅调用 `window.sidecar.ui.toggleConversation(sourceConversationId, { openSidePanel: false })` 切换回原对话，并显式提示“当前宿主尚未向插件开放原轮次定位，无法自动跳到该条消息”。
 - **自动热刷新**：Sidecar 后端基于 `fs.watch`（防抖 150ms）维护递增 `revision` 号；前端轻量轮询 `revision`，当 `Stop` Hook 写完新节点或外部改名文件时，AGY 侧栏树在 **`< 500ms`** 内自动刷新。
 - **未绑定 / 迁移提示引导**：
   - 未绑定时仅展示极简中央归档说明与 `[开启并导入已有轮次]` 按钮，**不要求输入任意目标目录**；

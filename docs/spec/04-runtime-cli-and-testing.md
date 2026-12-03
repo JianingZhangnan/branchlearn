@@ -114,6 +114,7 @@ branchlearn/
 │       ├── sidecar.json
 │       ├── main.mjs               # 极薄 Node.js Sidecar 壳（仅 /api/branch/*）
 │       ├── branch_service.mjs     # 读 state.json / *.md、热监听、调 branchlearn 二进制
+│       ├── native_navigation.mjs  # Windows 原生 UIA 导航子进程调度与取消控制
 │       ├── index.html / styles.css / graph.css
 │       └── app.js / graph.js / layout.js
 ├── src/
@@ -121,6 +122,10 @@ branchlearn/
 │   ├── lib.rs                     # 供集成测试复用的库入口
 │   ├── config.rs                  # 配置加载、中央根路由与项目/会话目录计算
 │   ├── archive.rs                 # 旧绑定安全迁移规划与校验应用（archive migrate-plan/apply）
+│   ├── navigation.rs              # 原生时间线序号映射与源记录校验
+│   ├── native_windows.rs          # Windows UIA 原生时间线定位实现（与 Hook 解耦）
+│   └── bin/
+│       └── branchlearn-native.rs  # Windows 原生定位独立辅助入口（非 Windows 返回不支持）
 │   ├── core/
 │   │   ├── mod.rs
 │   │   ├── models.rs              # TurnInput / QuoteMatch / NodeMeta 等数据结构
@@ -168,9 +173,12 @@ branchlearn/
 
 - **终端用户零环境要求**：用户**无需安装 Rust、Go 或 Python**。
 - **GitHub Actions 自动构建（`.github/workflows/release.yml`）**：打 `v*` Tag 时自动在三平台 runner 编译并发布：
-  - `branchlearn-x86_64-pc-windows-msvc.zip`（含 `branchlearn.exe` + `agy-plugin/`）
-  - `branchlearn-aarch64-apple-darwin.tar.gz` / `x86_64-apple-darwin.tar.gz`
-  - `branchlearn-x86_64-unknown-linux-musl.tar.gz`
+  - `branchlearn-x86_64-pc-windows-msvc.zip`（含 `branchlearn.exe` + `branchlearn-native.exe` + `agy-plugin/` + `LICENSE`）
+  - `branchlearn-aarch64-apple-darwin.tar.gz` / `x86_64-apple-darwin.tar.gz`（含 `branchlearn` + `agy-plugin/` + `LICENSE`）
+  - `branchlearn-x86_64-unknown-linux-musl.tar.gz`（含 `branchlearn` + `agy-plugin/` + `LICENSE`）
+- **一键安装入口**：
+  - Windows：`irm https://raw.githubusercontent.com/JianingZhangnan/branchlearn/main/scripts/install.ps1 | iex`（安装 `branchlearn.exe` 与 `branchlearn-native.exe`）
+  - macOS/Linux：`curl -fsSL https://raw.githubusercontent.com/JianingZhangnan/branchlearn/main/scripts/install.sh | sh`（安装 `branchlearn`）
 - **一键安装入口**：
   - Windows：`irm https://raw.githubusercontent.com/JianingZhangnan/branchlearn/main/scripts/install.ps1 | iex`
   - macOS/Linux：`curl -fsSL https://raw.githubusercontent.com/JianingZhangnan/branchlearn/main/scripts/install.sh | sh`
@@ -195,5 +203,5 @@ branchlearn/
 1. **历史真对话回放**：用本机真实长对话 `transcript_full.jsonl` 执行 `branchlearn import`，在 Obsidian 中检查公式渲染零报错、节点层级与源块锚点准确、手写图片加载正常、Graph View 拓扑无误。
 2. **AGY Live Hook、中央归档与 Aux Pane 唯一插件联调**：在测试工作区启用 `hooks.json` 并部署升级后的唯一对话树插件，连续完成 5 轮混合追问（无引用 / 单引用 / 联合引用 / 公式引用 / 改名后追问），核验：
    - Rust 二进制 Hook 平均端到端耗时 **`< 15ms`**（门禁保留，不因架构重构免除）、AI 零干扰、重复触发幂等、归档始终落入项目与 FPKS 之外的 `archive_root`；
-   - AGY Aux Pane 树状视图 `< 500ms` 自动热刷新，实线树边与虚线联合引用边正确显示，支持内联改名、中央默认路径一键开启、以及双击回跳 AGY 原对话（在宿主开放精确 step 桥后验证精准时间线位置跳转；当前仅实测切换会话与缺口提示，未实测前不宣称精确导航通过）；
+   - AGY Aux Pane 树状视图 `< 500ms` 自动热刷新，实线树边与虚线联合引用边正确显示，支持内联改名、中央默认路径一键开启、以及双击回跳 AGY 原对话（Windows 下通过独立 `branchlearn-native.exe` UIA 辅助程序驱动原生时间线且不修改 AGY/SDK；macOS/Linux 回退切换原对话；实机双击通过前不宣称精确定位已交付）；
    - `~/.gemini/config/plugins/` 下严格仅保留唯一一个对话树插件。

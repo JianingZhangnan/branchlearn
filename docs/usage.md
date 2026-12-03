@@ -1,11 +1,10 @@
 # BranchLearn 用户使用指南（Phase 1）
 
 > **文档版本与状态说明**
-> - **适用版本**：`branchlearn 0.1.0`（Phase 1，核对基线对应 PR #3 最终 head `a8fa2de4363a9d6e946de0014d07368f7c3082f7`、独立测试 `8e4a594`、安装脚本及 CLI `--help` 实测输出），核对时间：`2026-12-03T06:09-05:00`。
+> - **适用版本**：`branchlearn 0.1.0`（Phase 1，核对基线对应 PR #3 head `bd533b3552c047fe2117cab318a1374ecf700057`、安装脚本及 CLI `--help` 实测输出），核对时间：`2026-12-03T09:13-05:00`。
 > - **实测状态与能力边界**：
->   - **已通过测试与 CI**：P1 合法 `archive_root` 目录别名缺陷已在 `036ea07` 修复；本机独立测试 `126` 项 Python（含 `10` 项前端 caller 测试与 `13` 项事务测试）+ `5` 项 Rust 全部通过，三平台独立 CI（`47090997320`）全绿。
->   - **第 2/3 项实际验收**：移除正文预览、中央归档迁移（`13` 节点哈希核验通过并保留 `bound_only`）与旧目录可逆转存（`17` 个旧文件转存至私有备份、FPKS 旧 `_BranchLearn` 根已不存在、普通笔记保留）均已实际通过；当前已采纳无预览界面的实际刷新保守上界为 `106.621ms`（`< 500ms`）。
->   - **第 1 项原生跳转范围与部署边界**：`a8fa2de` 已具备仅限私有工作区的静态宿主 candidate、前端 caller（检测并严格校验 `navigateToStep` 的 `native-scroll-highlight` 回执）与可逆事务工具（默认只读 `dryrun`、`8` 文件备份、`2` 个目标、精确 SHA-256 校验、检测到活跃 `owner` 拒绝执行）；**但实际运行宿主尚未修改，新版 caller 与静态 candidate 均未部署，精确消息/时间线位置跳转仍未交付**（需待用户批准宿主 `apply`、正常重启及真实环境验收后方能确认）。在未具备宿主 step 能力前，点击/双击仅切换回 AGY 原对话并明确提示精确轮次定位暂不可用。
+>   - **第 2/3 项实际验收与此前基准**：P1 合法 `archive_root` 目录别名已于 `036ea07` 修复；此前 `a8fa2de` / `8e4a594` 独立测试 `126` 项 Python + `5` 项 Rust 全过、三平台独立 CI（`47090997320`）全绿。第 2/3 项（移除正文预览、中央归档迁移 `13` 节点哈希核验通过并保留 `bound_only`、`17` 个旧文件完整可逆转存至私有备份且 FPKS 旧 `_BranchLearn` 根已不存在、普通笔记保留）已实际通过；当前已采纳无预览界面实际刷新保守上界为 `106.621ms`（`< 500ms`）。
+>   - **第 1 项原生时间线跳转（`bd533b3` 新方案，实机验收中）**：早先“修改 AGY 本体 / `apply` / 重启”的评审补丁方案未获用户批准、已被正式替代（仅供开发评审历史留存，用户正常流程不要使用）。`bd533b3` 在**不修改 AGY 与 SDK** 的前提下，接入了独立 Windows UIA 原生辅助程序 `branchlearn-native.exe` 驱动 AGY 原生时间线；**目前真实树双击实机验收仍在进行中，暂不写成已交付**。macOS / Linux 无此辅助程序，仅回退切换回 AGY 原对话并提示精确轮次定位暂不可用。
 >   - **Hook 性能限制与历史缺口**：`< 15ms` 门禁继续保留（不放宽要求）——历史 `8c12cca` 在完整持久化落盘下 30 次均值 `C/C: 17.404ms`、`C 源 / D 输出: 15.747ms`（此前 `bdae835` 为 `16.25ms` / `15.47ms`）均未达标，且原 `5` 轮真实 `Stop` 计时缺证。
 >   - **分发与规划边界**：尚未发布正式 GitHub Release，在线一键安装脚本当前无法拉取预编译包，请先通过源码构建安装；不声称全部 Phase 1 已通过；Phase 2/3 的 `branchlearn fork`、`\qlink` 宏与 Obsidian ACP 前端不在本轮文档与当前版本范围内。
 
@@ -34,6 +33,7 @@ cargo build --release --locked
   $binDir = Join-Path $env:USERPROFILE ".branchlearn\bin"
   New-Item -ItemType Directory -Path $binDir -Force | Out-Null
   Copy-Item .\target\release\branchlearn.exe (Join-Path $binDir "branchlearn.exe") -Force
+  Copy-Item .\target\release\branchlearn-native.exe (Join-Path $binDir "branchlearn-native.exe") -Force
   # 写入用户级 PATH（重新打开终端后生效）
   $userPath = [string][Environment]::GetEnvironmentVariable("Path", "User")
   if ($binDir -notin ($userPath -split ";")) {
@@ -41,6 +41,7 @@ cargo build --release --locked
   }
   $env:Path = "$binDir;$env:Path"
   ```
+  > Windows 发布包（`branchlearn-x86_64-pc-windows-msvc.zip`）与源码编译产物均包含 `branchlearn.exe` 与 `branchlearn-native.exe` 两个文件（后者用于 Windows 原生时间线定位，与 Hook 进程解耦），需一并复制到 `%USERPROFILE%\.branchlearn\bin\`。
 - **macOS / Linux (sh / bash / zsh)**：
   ```sh
   mkdir -p "$HOME/.branchlearn/bin"
@@ -123,6 +124,7 @@ branchlearn install --plugin-dir /path/to/plugin --hooks-file /path/to/hooks.jso
 | `BRANCHLEARN_HOME` | 覆盖 `~/.branchlearn` 主目录（影响默认 `config.json`、非 Windows 默认 `archive_root`、进程级 `hook.log` 及 Sidecar 查找本地二进制路径） |
 | `BRANCHLEARN_AGY_HOME` | 覆盖 `~/.gemini/antigravity` 目录（影响 `bind --import-existing` 与 `source-target` 查找默认记录的路径） |
 | `BRANCHLEARN_BINARY` | 在 AGY Sidecar 中显式指定 `branchlearn` 可执行文件路径（未设置时优先找 `<BRANCHLEARN_HOME>/bin/branchlearn[.exe]`，否则回退 `PATH`） |
+| `BRANCHLEARN_NATIVE_BINARY` | 在 Windows AGY Sidecar 中显式指定 `branchlearn-native.exe` 路径（未设置时默认查找 `branchlearn.exe` 同目录下的 `branchlearn-native.exe`） |
 | `BRANCHLEARN_TRACE_TIMING` | 设任意非空值时，将解析与写盘各阶段耗时写入 `<BRANCHLEARN_HOME>/hook.log` |
 | `BRANCHLEARN_VERSION` | 仅安装脚本使用：指定要安装的 Release Tag（如 `v0.1.0`） |
 | `USERPROFILE` / `HOME` | 用于确定用户主目录（Windows 优先读取 `USERPROFILE`，否则回退 `HOME`） |
@@ -227,8 +229,14 @@ BranchLearn 根据用户提问中的 `@[Quote]` 文本块自动构建树状/DAG 
 - 工具栏按钮：`⊡` 适配整树、`◎` 定位最新节点、`＋` / `−` 缩放、`⛶` 全屏树视图；顶部操作包含 **“导入已有轮次”** 与 **“解除绑定”**。
 - 单击节点：下方仅展示节点编号、标题、标题编辑框（**保存标题**）与 **“↗ 打开 AGY 原会话”** 按钮（已移除问题/引用/回答预览）。
 - 双击节点或点击 **“↗ 打开 AGY 原会话”**：
-  - 系统先核对节点记录的 `sourceConversationId` 与步号映射（`sourceTarget` 返回 `mappingVerified` 与 `nativeTurnStartStepIndex`）；
-  - **当前支持范围与部署边界**：`a8fa2de` 侧栏前端已接入 `sidecar.ui.navigateToStep` caller 并严格校验 `native-scroll-highlight` 回执，仓内亦提供仅限私有工作区的静态宿主 candidate 与可逆事务工具（默认 `dryrun`、`8` 文件备份、`2` 目标、精确 SHA-256 校验、活跃 `owner` 拒绝）；**但实际运行宿主尚未修改与部署**。在宿主具备该能力并通过用户批准部署/正常重启/真实验收之前，实际产品点击/双击仅回退调用 `toggleConversation` 切换回对应的 AGY 原对话，并明确提示“当前宿主尚未向插件开放原轮次定位，无法自动跳到该条消息”；**精确时间线位置跳转仍未交付**。
+  - 系统先从归档与完整记录校验节点对应的 `sourceConversationId`、`userStep` 与原生时间线序列（`sourceTarget` 返回 `mappingVerified` 与 `timelineMappings`）。
+  - **Windows 原生 UIA 定位（不修改 AGY / SDK，实机验收中）**：
+    - 当 `branchlearn-native.exe` 可用时，侧栏通过 `sourceNavigate` 启动独立的 Windows UI Automation 辅助进程调用 AGY 原生时间线，**全程不修改 AGY 本体或 `sidecar_sdk`**。
+    - **使用前提与可见行为**：需要**保持目标 AGY 窗口处于前台**（切换窗口或手动输入会安全取消定位，不修改草稿/输入框或左侧栏）；定位过程中辅助程序会**临时隐藏/恢复右侧面板**（若处于最大化会先还原），选中对应 `Turn` 圆点并校验原提问可见后**自动恢复右侧面板布局**。
+    - 若跨会话定位，会先经既有 `toggleConversation` 切换至源会话再执行定位。目前真实树双击实机验收仍在进行中，尚未标记为实机已通过。
+  - **macOS / Linux 支持范围**：
+    - `branchlearn-native` 仅支持 Windows（非 Windows 构建/运行提示 `native timeline navigation requires Windows`，且 macOS/Linux 发布包仅含 `branchlearn`）。
+    - 因此在 macOS / Linux 上，点击/双击节点仅通过 `toggleConversation` 切换回对应的 AGY 原对话，并显式提示精确轮次定位暂不可用。
 
 ### 4.3 暂停捕获（`unbind`）与恢复复用
 
@@ -420,5 +428,5 @@ branchlearn doctor
 | `hookConfigured: false` | `~/.gemini/config/hooks.json` 缺少 `branchlearn.Stop` 项或 `enabled` 为 `false` | 检查 `hooks.json` 格式是否合法 JSON，再执行 `branchlearn install` |
 | `configExists: false` | 尚未创建全局配置文件，当前使用内置默认值 | 执行 `branchlearn install` 或 `branchlearn bind` 会自动生成全局配置 |
 | AGY 回答结束后未生成节点 | 1. 当前会话未开启且 `activation_mode` 为 `"bound_only"`，或曾 `unbind` 暂停；<br>2. 存在未迁移的旧绑定（`migrationRequired: true`）；<br>3. `~/.branchlearn/bin` 缺失或 `branchlearn` 不在 `PATH` 中；<br>4. 本轮未正常结束（非 `NO_TOOL_CALL`） | 1. 在侧栏点击开启或执行 `branchlearn bind`；<br>2. 如 `migrationRequired: true` 先执行迁移；<br>3. 确认 `branchlearn doctor` 的 `hookConfigured` 为 `true`；<br>4. 查看日志文件 |
-| 点击/双击节点只切回原对话、未跳到对应消息 | 现网 AGY 宿主与 SDK 尚未开放 step 导航接口，仅支持切换到原对话 | 属当前宿主接口缺口（非用户配置错误），待后续宿主支持后补齐 |
+| 点击/双击节点未定位到原消息位置，或只切回原对话 | 1. **Windows**：未安装 `branchlearn-native.exe`、目标 AGY 窗口未处于前台、或右侧面板暂未恢复；<br>2. **macOS / Linux**：当前 `branchlearn-native` 仅支持 Windows，系统回退为只切换原对话 | 1. **Windows**：确认 `branchlearn-native.exe` 与 `branchlearn.exe` 同在 `~/.branchlearn/bin/`（或已设 `BRANCHLEARN_NATIVE_BINARY`），定位期间保持 AGY 窗口在前台且勿抢占焦点；<br>2. **macOS / Linux**：属当前平台支持范围限制（仅提供切换到原对话） |
 | 日志位置与耗时追踪 | 需要排查运行时警告或锁冲突 | 检查全局日志 `<BRANCHLEARN_HOME>/hook.log` 与学习目录日志 `<session_dir>/.branchlearn/hook.log`（超过 1MB 自动轮转为 `hook.log.1`） |
