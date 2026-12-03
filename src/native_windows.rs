@@ -11,7 +11,7 @@ use std::{
     io::{BufRead, Write},
     path::Path,
     sync::{mpsc, Arc, Mutex},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use windows::{
     core::{BSTR, PCWSTR, PWSTR},
@@ -1168,6 +1168,17 @@ pub fn probe(hwnd: usize) -> Result<()> {
     )
 }
 pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<()> {
+    // Private diagnostic barrier, never enabled by the UI or by default.
+    // The authenticated service arms one scoped request for at most ten seconds.
+    let diagnostic_pause_ms = std::env::var("BRANCHLEARN_NATIVE_DIAGNOSTIC_PAUSE_MS")
+        .ok()
+        .map(|value| value.parse::<u64>())
+        .transpose()?
+        .unwrap_or(0);
+    ensure!(
+        diagnostic_pause_ms <= 10000,
+        "invalid native diagnostic pause"
+    );
     ensure!(
         request.len() == 32 && request.bytes().all(|b| b.is_ascii_hexdigit()),
         "invalid navigation request"
@@ -1212,6 +1223,24 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
         phase = "expose-timeline";
         emit(json!({"state":"progress","requestId":request,"phase":phase}))?;
         layout.hide(&uia, cid, &mut guard)?;
+        if diagnostic_pause_ms > 0 {
+            phase = "diagnostic-pause";
+            let until = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis()
+                + u128::from(diagnostic_pause_ms);
+            emit(json!({"state":"progress","requestId":request,"phase":phase,
+                "durationMs":diagnostic_pause_ms,"untilEpochMs":until}))?;
+            let pause_started = Instant::now();
+            while pause_started.elapsed() < Duration::from_millis(diagnostic_pause_ms) {
+                guard.check(&uia)?;
+                uia.document(cid)?;
+                ensure!(
+                    uia.inputs(cid)?[0].1 == draft,
+                    "composer changed during diagnostic pause"
+                );
+                guard.pause(&uia)?;
+            }
+            // Normal source/ordinal/position verification resumes unchanged.
+        }
         let (mapping, label) = wait(&uia, &mut guard, 4, || turn_mapping(&uia, cid, &target))?;
         phase = "native-turn";
         emit(json!({"state":"progress","requestId":request,"phase":phase}))?;

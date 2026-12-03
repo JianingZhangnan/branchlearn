@@ -26,6 +26,19 @@ export class NativeNavigation {
     this.active = null;
     this.starting = false;
     this.closed = false;
+    this.diagnosticPause = null;
+  }
+  configureDiagnosticPause(data) {
+    if (!Number.isInteger(data.durationMs) || data.durationMs < 0 || data.durationMs > 10000)
+      throw new Error("Invalid native diagnostic pause");
+    this.diagnosticPause = data.durationMs === 0 ? null : {
+      conversationId: data.conversationId, nodeId: data.nodeId,
+      durationMs: data.durationMs, expiresEpochMs: Date.now() + 60000,
+    };
+    return { enabled: !!this.diagnosticPause, once: true, ...(this.diagnosticPause || {}) };
+  }
+  clearDiagnosticPause(cid) {
+    if (this.diagnosticPause?.conversationId === cid) this.diagnosticPause = null;
   }
   job(data) {
     if (!REQUEST.test(data.requestId || "")) throw new Error("Invalid navigation request");
@@ -57,15 +70,20 @@ export class NativeNavigation {
         if (Date.now() - old.started > 120000) this.jobs.delete(key);
       if (this.jobs.size > 64) throw new Error("Too many navigation requests");
       const helperSha256 = createHash("sha256").update(readFileSync(this.binary)).digest("hex");
+      const armed = this.diagnosticPause;
+      const pauseMs = armed && armed.expiresEpochMs > Date.now()
+        && armed.conversationId === data.conversationId && armed.nodeId === data.nodeId ? armed.durationMs : 0;
+      if (pauseMs || armed?.expiresEpochMs <= Date.now()) this.diagnosticPause = null;
       const child = this.spawnChild(this.binary, [
         "run", context.sessionDir, data.nodeId,
         "--owner", data.conversationId, "--request", data.requestId,
-      ], { cwd: context.cwd, env: this.env(), windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+      ], { cwd: context.cwd, env: { ...this.env(), BRANCHLEARN_NATIVE_DIAGNOSTIC_PAUSE_MS: String(pauseMs) }, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
       const job = {
         child, owner: data.conversationId, destination: target.sourceConversationId,
         requestId: data.requestId, started: Date.now(), state: "starting", cancelled: false,
       };
       job.helperSha256 = helperSha256;
+      if (pauseMs) job.diagnosticPause = { enabled: true, durationMs: pauseMs, once: true };
       this.jobs.set(data.requestId, job);
       this.active = job;
       let accept, reject, finish;
@@ -87,8 +105,13 @@ export class NativeNavigation {
           const event = JSON.parse(line);
           if (event.requestId !== job.requestId) throw new Error("helper-request-mismatch");
           if (event.state === "progress") {
-            if (job.state !== "bound" || !["source-conversation", "expose-timeline", "native-turn", "verify-position", "restore-layout", "verify-final-position"].includes(event.phase))
+            if (job.state !== "bound" || !["source-conversation", "expose-timeline", "native-turn", "verify-position", "restore-layout", "verify-final-position", "diagnostic-pause"].includes(event.phase))
               throw new Error("helper-progress-invalid");
+            if (event.phase === "diagnostic-pause") {
+              if (!pauseMs || event.durationMs !== pauseMs || !Number.isSafeInteger(event.untilEpochMs))
+                throw new Error("helper-diagnostic-pause-invalid");
+              job.diagnosticPause.untilEpochMs = event.untilEpochMs;
+            }
             job.phase = event.phase;
           } else if (event.state === "bound") {
             if (event.conversationId !== job.destination || !Number.isSafeInteger(event.hwnd) || event.hwnd < 1
@@ -152,6 +175,7 @@ export class NativeNavigation {
       requestId: job.requestId, state: job.state, phase: job.phase, helperSha256: job.helperSha256,
       ...(job.boundWindow ? { boundWindow: job.boundWindow } : {}),
       ...(job.inputObservation ? { inputObservation: job.inputObservation } : {}),
+      ...(job.diagnosticPause ? { diagnosticPause: job.diagnosticPause } : {}),
       ...(job.receipt ? { receipt: job.receipt } : {}),
       ...(job.state === "failed" ? {
         reason: job.reason, layoutRestored: job.layoutRestored === true,
@@ -164,6 +188,7 @@ export class NativeNavigation {
   cancel(data) { const job = this.job(data); this.cancelJob(job); return { requestId: job.requestId, cancelling: true }; }
   async close() {
     this.closed = true;
+    this.diagnosticPause = null;
     if (this.active) { const job = this.active; this.cancelJob(job); await Promise.race([job.finished, delay(6000)]); }
   }
 }

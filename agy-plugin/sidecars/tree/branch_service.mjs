@@ -316,6 +316,11 @@ export class BranchTreeService {
   }
   async diagnostics(data) {
     validate(data);
+    if (data.action === "navigation-pause") {
+      if (data.durationMs !== 0) await this.sourceTarget(data);
+      return this.nativeNavigation.configureDiagnosticPause(data);
+    }
+    if (data.action === "stop") this.nativeNavigation.clearDiagnosticPause(data.conversationId);
     const result = this.paintDiagnostics.control(data);
     if (data.action === "start") {
       try {
