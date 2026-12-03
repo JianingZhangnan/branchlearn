@@ -1,9 +1,103 @@
 use crate::Result;
 use anyhow::{bail, Context};
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
 };
+pub fn obsidian_config_path() -> PathBuf {
+    if let Some(path) = std::env::var_os("BRANCHLEARN_OBSIDIAN_CONFIG") {
+        return PathBuf::from(path);
+    }
+    #[cfg(windows)]
+    {
+        PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default())
+            .join("obsidian/obsidian.json")
+    }
+    #[cfg(target_os = "macos")]
+    {
+        crate::config::home_dir().join("Library/Application Support/obsidian/obsidian.json")
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| crate::config::home_dir().join(".config"))
+            .join("obsidian/obsidian.json")
+    }
+}
+pub fn obsidian_note(
+    session: &Path,
+    node_id: &str,
+    archive_root: &Path,
+    dry_run: bool,
+) -> Result<serde_json::Value> {
+    use crate::core::{storage, tree};
+    if !session.is_dir() || !session.join(".branchlearn/state.json").is_file() {
+        bail!("archive session unavailable");
+    }
+    let _lock = storage::FileLock::acquire(&session.join(".branchlearn/lock"))?;
+    storage::recover_transaction(session)?;
+    let state = storage::load_state(session)?;
+    if !state.nodes.contains_key(node_id) {
+        bail!("archive node not found");
+    }
+    let file = tree::resolve_frontmatter_file(session, node_id)?
+        .context("current Markdown file unavailable")?;
+    if !crate::config::path_under(&file, session)
+        || !crate::config::path_under(session, archive_root)
+    {
+        bail!("note must remain inside the central archive");
+    }
+    let registration_message=format!("请先在 Obsidian 中通过“打开本地仓库 / Open folder as vault”将中央归档目录 {} 打开为独立仓库；原有仓库保持不变。",archive_root.display());
+    let registry: serde_json::Value = std::fs::read(obsidian_config_path())
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+    let registered = registry["vaults"]
+        .as_object()
+        .and_then(|vaults| {
+            vaults.values().find_map(|vault| {
+                let path = PathBuf::from(vault["path"].as_str()?);
+                same_file::is_same_file(&path, archive_root)
+                    .ok()
+                    .filter(|same| *same)
+                    .map(|_| path)
+            })
+        })
+        .context(registration_message)?;
+    let physical_root = archive_root.canonicalize()?;
+    let physical_file = file.canonicalize()?;
+    let relative = physical_file
+        .strip_prefix(&physical_root)
+        .context("central note path could not be resolved")?;
+    let target = registered.join(relative);
+    let mut spelling = target
+        .to_str()
+        .context("Markdown path is not valid UTF-8")?
+        .replace('\\', "/");
+    if let Some(unc) = spelling.strip_prefix("//?/UNC/") {
+        spelling = format!("//{unc}");
+    } else if let Some(path) = spelling.strip_prefix("//?/") {
+        spelling = path.to_owned();
+    }
+    let encoded = spelling
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect::<String>();
+    let uri = format!("obsidian://open?path={encoded}");
+    if !dry_run {
+        open_uri(&uri)?;
+    }
+    Ok(
+        serde_json::json!({"dispatched":!dry_run,"filePath":target,"uri":uri,"archiveRoot":archive_root}),
+    )
+}
 
 fn spawn(mut command: Command) -> Result<()> {
     command

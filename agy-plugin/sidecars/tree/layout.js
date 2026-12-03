@@ -1,12 +1,12 @@
-// Deterministic subtree spans keep sibling trees disjoint; merge edges do not affect placement.
+// Roots share a vertical main column; child subtrees grow to the right.
 (() => {
   function layoutTree(nodes) {
     const width = 220,
       height = 94,
-      gapX = 25,
-      gapY = 72;
+      gapX = 64,
+      gapY = 24;
     const map = new Map(
-      nodes.map((n) => [n.id, { ...n, children: [], span: width }]),
+      nodes.map((n) => [n.id, { ...n, children: [], span: height }]),
     );
     const roots = [];
     for (const n of map.values()) {
@@ -22,9 +22,9 @@
       visited.add(n.id);
       n.children.sort(compare);
       n.span = Math.max(
-        width,
+        height,
         n.children.reduce((sum, c) => sum + measure(c), 0) +
-          Math.max(0, n.children.length - 1) * gapX,
+          Math.max(0, n.children.length - 1) * gapY,
       );
       return n.span;
     }
@@ -35,23 +35,23 @@
         measure(n);
       }
     const placed = new Set();
-    function place(n, left, depth) {
+    function place(n, top, depth) {
       if (placed.has(n.id)) return;
       placed.add(n.id);
-      n.x = left + (n.span - width) / 2;
-      n.y = depth * (height + gapY);
+      n.x = 32 + depth * (width + gapX);
+      n.y = top;
       n.width = width;
       n.height = height;
-      let x = left;
+      let y = top;
       for (const child of n.children) {
-        place(child, x, depth + 1);
-        x += child.span + gapX;
+        place(child, y, depth + 1);
+        y += child.span + gapY;
       }
     }
-    let x = 0;
+    let y = 20;
     for (const root of roots) {
-      place(root, x, 0);
-      x += root.span + gapX;
+      place(root, y, 0);
+      y += root.span + 42;
     }
     return [...map.values()];
   }

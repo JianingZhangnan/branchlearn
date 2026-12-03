@@ -2,7 +2,10 @@
 //! UIAutomation/COM are never loaded on the Stop path. No host/SDK mutation,
 //! injected JS, keyboard shortcuts, composer writes, or left Sidebar actions.
 use anyhow::{ensure, Result};
+#[path = "native_input.rs"]
+mod native_input;
 use branchlearn::navigation::{self, SourceTarget, TimelineMapping};
+use native_input::InputMonitor;
 use serde_json::{json, Value};
 use std::{
     io::{BufRead, Write},
@@ -218,17 +221,6 @@ impl Identity {
         Ok(())
     }
 }
-fn last_input() -> Result<u32> {
-    let mut info = LASTINPUTINFO {
-        cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
-        ..Default::default()
-    };
-    ensure!(
-        unsafe { GetLastInputInfo(&mut info).as_bool() },
-        "input observation unavailable"
-    );
-    Ok(info.dwTime)
-}
 struct Uia {
     api: IUIAutomation,
     root: IUIAutomationElement,
@@ -400,10 +392,10 @@ impl Uia {
         }
         // Never click in a different/background window, even during rollback.
         self.identity.check(true)?;
-        ensure!(
-            !restoring || last_input()? == guard.input,
-            "layout restoration deferred after user input"
-        );
+        let restoration = restoring.then_some(guard.restore_epoch);
+        if let Some(epoch) = restoration {
+            guard.input.check_epoch(epoch)?;
+        }
         let fresh = self.button(cid, label)?;
         ensure!(
             unsafe { self.api.CompareElements(&e, &fresh)?.as_bool() },
@@ -448,42 +440,85 @@ impl Uia {
         let mut before = POINT::default();
         unsafe {
             GetCursorPos(&mut before)?;
-            SetCursorPos(point.x, point.y)?;
         }
-        let inputs = [MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP].map(|flags| INPUT {
+        let tag = guard.input.arm_click(point, restoration)?;
+        let (left, top, width, height) = unsafe {
+            (
+                GetSystemMetrics(SM_XVIRTUALSCREEN),
+                GetSystemMetrics(SM_YVIRTUALSCREEN),
+                GetSystemMetrics(SM_CXVIRTUALSCREEN),
+                GetSystemMetrics(SM_CYVIRTUALSCREEN),
+            )
+        };
+        ensure!(
+            width > 1 && height > 1,
+            "virtual desktop geometry unavailable"
+        );
+        let dx = ((2 * (point.x - left) as i64 + 1) * 65536 / (2 * width as i64)) as i32;
+        let dy = ((2 * (point.y - top) as i64 + 1) * 65536 / (2 * height as i64)) as i32;
+        // One atomic OS input batch binds the click to the validated point even
+        // while the user is normally moving their pointer. No keyboard events.
+        let inputs = [
+            MOUSE_EVENT_FLAGS(0),
+            MOUSEEVENTF_LEFTDOWN,
+            MOUSEEVENTF_LEFTUP,
+        ]
+        .map(|flags| INPUT {
             r#type: INPUT_MOUSE,
             Anonymous: INPUT_0 {
                 mi: MOUSEINPUT {
-                    dwFlags: flags,
-                    dwExtraInfo: 0x424c4e4156,
+                    dx,
+                    dy,
+                    dwFlags: flags
+                        | MOUSEEVENTF_MOVE
+                        | MOUSEEVENTF_ABSOLUTE
+                        | MOUSEEVENTF_VIRTUALDESK,
+                    dwExtraInfo: tag,
                     ..Default::default()
                 },
             },
         });
         let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
-        guard.input = last_input()?;
+        ensure!(sent == 3, "native semantic click was rejected");
+        guard.input.finish_click(restoration)?;
         let mut after = POINT::default();
         unsafe {
             GetCursorPos(&mut after)?;
         }
-        if after.x == point.x && after.y == point.y {
-            unsafe {
-                SetCursorPos(before.x, before.y)?;
-            }
+        if (after.x as i64 - point.x as i64).abs() <= 1
+            && (after.y as i64 - point.y as i64).abs() <= 1
+        {
+            let input = INPUT {
+                r#type: INPUT_MOUSE,
+                Anonymous: INPUT_0 {
+                    mi: MOUSEINPUT {
+                        dx: ((2 * (before.x - left) as i64 + 1) * 65536 / (2 * width as i64))
+                            as i32,
+                        dy: ((2 * (before.y - top) as i64 + 1) * 65536 / (2 * height as i64))
+                            as i32,
+                        dwFlags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+                        dwExtraInfo: tag,
+                        ..Default::default()
+                    },
+                },
+            };
+            ensure!(
+                unsafe { SendInput(&[input], std::mem::size_of::<INPUT>() as i32) } == 1,
+                "pointer restoration was rejected"
+            );
         }
-        ensure!(sent == 2, "native semantic click was rejected");
-        guard.input = last_input()?;
         Ok("verified-element-center".into())
     }
 }
 struct Guard {
-    input: u32,
+    input: InputMonitor,
+    restore_epoch: u64,
     started: Instant,
     cancel: mpsc::Receiver<()>,
     cancelled: bool,
 }
 impl Guard {
-    fn new() -> Self {
+    fn new(request: &str) -> Result<Self> {
         let (tx, cancel) = mpsc::channel();
         std::thread::spawn(move || {
             // EOF (sidecar crash/exit) also cancels and lets the helper restore.
@@ -491,12 +526,13 @@ impl Guard {
             let _ = std::io::stdin().lock().read_line(&mut line);
             let _ = tx.send(());
         });
-        Self {
-            input: last_input().unwrap_or(0),
+        Ok(Self {
+            input: InputMonitor::start((u64::from_str_radix(&request[..16], 16)? as usize) | 1)?,
+            restore_epoch: 0,
             started: Instant::now(),
             cancel,
             cancelled: false,
-        }
+        })
     }
     fn check(&mut self, uia: &Uia) -> Result<()> {
         if self.cancel.try_recv().is_ok() {
@@ -508,10 +544,7 @@ impl Guard {
             "native navigation timed out"
         );
         uia.identity.check(true)?;
-        ensure!(
-            last_input()? == self.input,
-            "navigation cancelled: user intervened"
-        );
+        self.input.check()?;
         Ok(())
     }
     fn pause(&mut self, uia: &Uia) -> Result<()> {
@@ -1054,6 +1087,7 @@ impl Layout {
         Ok(())
     }
     fn restore(&mut self, uia: &Uia, cid: &str, guard: &mut Guard, success: bool) -> Result<()> {
+        guard.restore_epoch = guard.input.restoration_epoch()?;
         uia.identity.check(false)?;
         if self.hidden {
             // If the user has already reopened the right pane, do not close it
@@ -1114,7 +1148,9 @@ pub fn probe(hwnd: usize) -> Result<()> {
         buttons.push(json!({"name":n,"visible":visible(&e),"rect":box_json(rect(&e)?),
             "ariaProperties":unsafe {e.CurrentAriaProperties()}.map(|s|s.to_string()).unwrap_or_default(),
             "invoke":unsafe {e.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)}.is_ok(),
-            "legacy":unsafe {e.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(UIA_LegacyIAccessiblePatternId)}.is_ok()}));
+            "legacy":unsafe {e.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(UIA_LegacyIAccessiblePatternId)}.is_ok(),
+            "toggle":unsafe {e.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)}.is_ok(),
+            "expandCollapse":unsafe {e.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId)}.is_ok()}));
     }
     let docs: Vec<_> = uia
         .typed(&uia.root, UIA_DocumentControlTypeId)?
@@ -1122,7 +1158,10 @@ pub fn probe(hwnd: usize) -> Result<()> {
         .filter_map(|e| cid_from_url(&value(e)))
         .collect();
     emit(
-        json!({"readOnly":true,"hwnd":hwnd,"pid":uia.identity.pid,"processCreated":uia.identity.created,"conversationIds":docs,"buttons":buttons}),
+        json!({"readOnly":true,"hwnd":hwnd,"pid":uia.identity.pid,"processCreated":uia.identity.created,
+            "foregroundHwnd":unsafe {GetForegroundWindow()}.0 as usize,
+            "isForeground":unsafe {GetForegroundWindow()}==uia.identity.hwnd,
+            "conversationIds":docs,"buttons":buttons}),
     )
 }
 pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<()> {
@@ -1133,15 +1172,20 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
     let _apartment = Apartment::new()?;
     let (config, _) = branchlearn::config::load_config(&std::env::current_dir()?)?;
     let target = navigation::target(session, node_id, &config.answer_capture_mode)?;
-    let mut guard = Guard::new();
+    ensure!(
+        !target.question.trim().is_empty(),
+        "image-only source questions cannot yet be verified"
+    );
+    let mut guard = Guard::new(request)?;
     let uia = Uia::new(unsafe { GetForegroundWindow() })?;
     let _lease = WindowLease::acquire(&uia.identity)?;
     uia.identity.check(true)?;
     uia.document(owner)?;
     let marker = format!("BranchLearn navigation {request}");
     wait(&uia, &mut guard, 3, || {
+        let markers = uia.named(&uia.root, &marker)?;
         ensure!(
-            uia.named(&uia.root, &marker)?.len() == 1,
+            markers.len() == 1 && unsafe { markers[0].CurrentAutomationId()? } == "canvas",
             "requesting tree is not in the foreground AGY window"
         );
         Ok(())
@@ -1149,7 +1193,8 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
     // Bind HWND/PID/creation before the browser requests any legal CID switch.
     emit(
         json!({"state":"bound","requestId":request,"conversationId":target.source_conversation_id,
-        "hwnd":uia.identity.hwnd.0 as usize,"pid":uia.identity.pid,"processCreated":uia.identity.created.to_string()}),
+        "hwnd":uia.identity.hwnd.0 as usize,"pid":uia.identity.pid,"processCreated":uia.identity.created.to_string(),
+        "ownerConversationId":owner,"inputPolicy":native_input::POLICY}),
     )?;
     let cid = &target.source_conversation_id;
     let mut layout = Layout::default();
@@ -1241,7 +1286,7 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
     } else {
         phase
     };
-    let output = match (result, restore) {
+    let mut output = match (result, restore) {
         (Ok(mut receipt), Ok(())) => {
             receipt["state"] = json!("complete");
             receipt["layoutRestored"] = json!(true);
@@ -1254,5 +1299,6 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
             "layoutRestored":restore.is_ok(),"restoreError":restore.err().map(|e|e.to_string())})
         }
     };
+    output["inputObservation"] = guard.input.snapshot();
     emit(output)
 }

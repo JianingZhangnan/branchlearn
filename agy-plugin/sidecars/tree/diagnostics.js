@@ -56,8 +56,8 @@
           version: detail.dataset.version || "",
           stateVersion: detail.dataset.stateVersion || "",
           observationId: detail.dataset.observationId || "",
-          titleStamp: stamp($("node-title").textContent),
-          visible: visible($("node-title")),
+          titleStamp: stamp($("node-name").value),
+          visible: visible($("node-name")),
         },
       };
     }

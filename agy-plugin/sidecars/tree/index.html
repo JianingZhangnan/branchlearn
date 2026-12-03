@@ -19,18 +19,7 @@
     <script defer src="/app.js"></script>
   </head>
   <body>
-    <div id="branchlearn-app">
-      <header>
-        <div>
-          <span class="eyebrow">BRANCHLEARN</span>
-          <span id="ui-version" class="ui-version"
-            >UI __BRANCHLEARN_UI_SHORT_VERSION__</span
-          >
-          <h1>对话树</h1>
-        </div>
-        <span id="count" class="pill">引用知识树</span>
-      </header>
-      <p id="status" role="status" aria-live="polite">正在读取当前会话…</p>
+    <div id="branchlearn-app" aria-label="对话树">
       <section id="empty" hidden>
         <div class="empty-icon">⑃</div>
         <h2>把思路留成一棵树</h2>
@@ -75,11 +64,8 @@
           </p>
         </section>
         <section id="detail" hidden aria-label="节点标题">
-          <div class="detail-heading">
-            <span id="node-id" class="pill"></span>
-            <h2 id="node-title"></h2>
-          </div>
           <form id="rename-form">
+            <span id="node-id" class="pill"></span>
             <label class="sr-only" for="node-name">节点标题</label
             ><input
               id="node-name"
@@ -88,7 +74,7 @@
             /><button type="submit">保存标题</button>
           </form>
           <div class="actions">
-            <button id="open">↗ 打开 AGY 原会话</button>
+            <button id="open">在 Obsidian 中打开</button>
           </div>
         </section>
       </main>

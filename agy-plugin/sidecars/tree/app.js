@@ -74,10 +74,9 @@
     if (!node) return;
     $("detail").hidden = false;
     $("node-id").textContent = id;
-    $("node-title").textContent = node.title;
     // Preserve an in-progress title edit when polling receives another revision.
     if (editingNode !== id)
-      $("node-name").value = node.title === id ? "" : node.title;
+      $("node-name").value = node.title;
     $("detail").dataset.version = node.diagnosticVersion || "";
     $("detail").dataset.stateVersion = activeDiagnostic?.stateVersion || "";
     $("detail").dataset.observationId = activeDiagnostic?.observationId || "";
@@ -102,7 +101,7 @@
         const requestId = Array.from(crypto.getRandomValues(new Uint8Array(16)),
           (b) => b.toString(16).padStart(2, "0")).join("");
         const marker = `BranchLearn navigation ${requestId}`;
-        const heading = document.querySelector("h1");
+        const heading = $("canvas");
         const existingLabel = heading.getAttribute("aria-label");
         const previousLabel = existingLabel?.startsWith("BranchLearn navigation ") ? null : existingLabel;
         if (activeNativeRequest) {
@@ -259,7 +258,13 @@
     if (selected) select(selected);
   });
   $("unbind").addEventListener("click", () => mutate("unbind", {}));
-  $("open").addEventListener("click", () => openNode());
+  $("open").addEventListener("click", async () => {
+    if (!selected) return;
+    try {
+      await api("openObsidian", { nodeId: selected });
+      $("error").hidden = true;
+    } catch (e) { error(e); }
+  });
   $("import-history").addEventListener("click", () =>
     mutate("bind", { importExisting: true }),
   );
@@ -304,7 +309,6 @@
         activeDiagnostic = null;
       }
       if (!conversation) {
-        $("status").textContent = "打开一个对话，开始记录学习分支。";
         $("empty").hidden = true;
         $("bound").hidden = true;
         return;
@@ -315,9 +319,6 @@
       $("empty").hidden = result.bound;
       $("bound").hidden = !result.bound;
       if (!result.bound) {
-        $("status").textContent = result.migrationRequired
-          ? "旧归档等待迁移到中央目录"
-          : "当前会话已暂停归档";
         $("archive-message").textContent = result.migrationRequired
           ? "请先完成旧归档迁移；原文件保持完整。"
           : "开启后会自动使用中央归档目录。";
@@ -326,8 +327,6 @@
         return;
       }
       $("topic").textContent = result.topicName || "学习树";
-      $("status").textContent = result.warning || "已绑定 · 自动同步当前对话";
-      $("count").textContent = `${result.nodes.length} 个节点`;
       const diagnosticChanged =
         result.diagnostics?.observationId !== activeDiagnostic?.observationId;
       activeDiagnostic = result.diagnostics || null;
@@ -358,7 +357,6 @@
       lastBound = true;
     } catch (e) {
       error(e);
-      $("status").textContent = "等待连接 · 正在重试";
     } finally {
       setTimeout(poll, document.hidden ? 1000 : 100);
     }

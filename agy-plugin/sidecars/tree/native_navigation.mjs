@@ -1,10 +1,18 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { createInterface } from "node:readline";
 
 const REQUEST = /^[a-f0-9]{32}$/;
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const publicFailure = (reason = "") => {
+  if (reason.includes("image-only")) return "这条提问只有图片、没有可核对的文字，暂时无法精确定位。";
+  if (reason.includes("input-policy")) return "请更新 BranchLearn 定位组件后重试。";
+  if (reason.includes("foreground")) return "定位已取消：AGY 已离开前台。";
+  if (/mouse button|mouse wheel|keyboard|navigation cancelled/.test(reason)) return "定位已取消，原消息和草稿保持不变。";
+  return "未能定位到原消息，请重试。";
+};
 
 // Per-sidecar, one UI owner at a time. The child re-resolves the node from the
 // archive/transcript; HTTP never supplies HWND, native ordinal, step, or text.
@@ -48,6 +56,7 @@ export class NativeNavigation {
       for (const [key, old] of this.jobs)
         if (Date.now() - old.started > 120000) this.jobs.delete(key);
       if (this.jobs.size > 64) throw new Error("Too many navigation requests");
+      const helperSha256 = createHash("sha256").update(readFileSync(this.binary)).digest("hex");
       const child = this.spawnChild(this.binary, [
         "run", context.sessionDir, data.nodeId,
         "--owner", data.conversationId, "--request", data.requestId,
@@ -56,6 +65,7 @@ export class NativeNavigation {
         child, owner: data.conversationId, destination: target.sourceConversationId,
         requestId: data.requestId, started: Date.now(), state: "starting", cancelled: false,
       };
+      job.helperSha256 = helperSha256;
       this.jobs.set(data.requestId, job);
       this.active = job;
       let accept, reject, finish;
@@ -68,7 +78,7 @@ export class NativeNavigation {
         if (job.state === "complete") return;
         job.state = "failed";
         job.reason = reason;
-        reject(new Error("原消息定位未能开始，请保持 AGY 窗口在前台后重试。"));
+        reject(new Error(publicFailure(reason)));
       };
       lines.on("line", (line) => {
         bytes += Buffer.byteLength(line);
@@ -84,6 +94,11 @@ export class NativeNavigation {
             if (event.conversationId !== job.destination || !Number.isSafeInteger(event.hwnd) || event.hwnd < 1
               || !Number.isSafeInteger(event.pid) || event.pid < 1 || !/^\d+$/.test(String(event.processCreated)))
               throw new Error("helper-window-target-mismatch");
+            job.boundWindow = { hwnd: event.hwnd, pid: event.pid, processCreated: String(event.processCreated),
+              ownerConversationId: event.ownerConversationId, destination: job.destination,
+              inputPolicy: event.inputPolicy, helperSha256: job.helperSha256 };
+            if (event.inputPolicy !== "pointer-motion-allowed-v1" || event.ownerConversationId !== job.owner)
+              throw new Error("helper-input-policy-mismatch");
             if (job.cancelled) { this.cancelJob(job); return; }
             job.state = "bound";
             accept({ state: "bound", requestId: job.requestId, sourceConversationId: job.destination });
@@ -100,6 +115,7 @@ export class NativeNavigation {
             job.restoreError = event.restoreError;
             job.phase = event.failedPhase || job.phase;
           } else throw new Error("helper-event-invalid");
+          if (["failed", "complete"].includes(event.state)) job.inputObservation = event.inputObservation;
         } catch (error) { failed(error.message); this.cancelJob(job); }
       });
       child.stderr.on("data", (chunk) => { stderr = (stderr + chunk).slice(0, 1000); });
@@ -133,13 +149,15 @@ export class NativeNavigation {
       : this.job(data);
     if (!job) return { state: "idle" };
     return {
-      requestId: job.requestId, state: job.state, phase: job.phase,
+      requestId: job.requestId, state: job.state, phase: job.phase, helperSha256: job.helperSha256,
+      ...(job.boundWindow ? { boundWindow: job.boundWindow } : {}),
+      ...(job.inputObservation ? { inputObservation: job.inputObservation } : {}),
       ...(job.receipt ? { receipt: job.receipt } : {}),
       ...(job.state === "failed" ? {
         reason: job.reason, layoutRestored: job.layoutRestored === true,
         error: job.layoutRestored === false
           ? "定位已停止，右侧面板未能自动恢复。"
-          : "未能定位到原消息，请保持 AGY 窗口在前台后重试。",
+          : publicFailure(job.reason),
       } : {}),
     };
   }

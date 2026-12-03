@@ -1,5 +1,5 @@
 .canvas-shell {
-  height: 390px;
+  height: calc(100dvh - 142px);
   min-height: 260px;
   position: relative;
   border: 1px solid var(--bl-line);

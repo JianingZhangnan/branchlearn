@@ -11,6 +11,40 @@
     const c = Array.from(String(s || ""));
     return c.length > n ? c.slice(0, n).join("") + "…" : c.join("");
   }
+  function routeMerge(a, b, nodes) {
+    const start = [a.x + a.width + 12, a.y + a.height / 2],
+      end = [b.x - 12, b.y + b.height / 2];
+    const xs = [...new Set([0, ...nodes.flatMap(n => [n.x - 12, n.x + n.width + 12]),
+      Math.max(...nodes.map(n => n.x + n.width)) + 32, start[0], end[0]])].sort((a,b)=>a-b);
+    const ys = [...new Set([0, ...nodes.flatMap(n => [n.y - 12, n.y + n.height + 12]),
+      Math.max(...nodes.map(n => n.y + n.height)) + 24, start[1], end[1]])].sort((a,b)=>a-b);
+    const clear = (x1,y1,x2,y2) => !nodes.some(n => {
+      const l=n.x-5,r=n.x+n.width+5,t=n.y-5,b=n.y+n.height+5;
+      return x1===x2 ? x1>l&&x1<r&&Math.max(y1,y2)>t&&Math.min(y1,y2)<b
+        : y1>t&&y1<b&&Math.max(x1,x2)>l&&Math.min(x1,x2)<r;
+    });
+    const key = (i,j) => `${i},${j}`;
+    const si=xs.indexOf(start[0]),sj=ys.indexOf(start[1]),ei=xs.indexOf(end[0]),ej=ys.indexOf(end[1]);
+    const pending=[{i:si,j:sj,cost:0}], best=new Map([[key(si,sj),0]]), previous=new Map();
+    while(pending.length) {
+      pending.sort((a,b)=>(a.cost+Math.abs(xs[a.i]-end[0])+Math.abs(ys[a.j]-end[1]))-
+        (b.cost+Math.abs(xs[b.i]-end[0])+Math.abs(ys[b.j]-end[1])) || a.i-b.i || a.j-b.j);
+      const p=pending.shift(),pk=key(p.i,p.j);
+      if(p.cost!==best.get(pk)) continue;
+      if(p.i===ei&&p.j===ej) {
+        const points=[[xs[p.i],ys[p.j]]];let current=pk;
+        while(previous.has(current)) {const q=previous.get(current);points.push([xs[q.i],ys[q.j]]);current=key(q.i,q.j);}
+        points.reverse();
+        return [[a.x+a.width,start[1]],...points,[b.x,end[1]]];
+      }
+      for(const [i,j] of [[p.i-1,p.j],[p.i+1,p.j],[p.i,p.j-1],[p.i,p.j+1]]) {
+        if(i<0||j<0||i>=xs.length||j>=ys.length||!clear(xs[p.i],ys[p.j],xs[i],ys[j])) continue;
+        const cost=p.cost+Math.abs(xs[i]-xs[p.i])+Math.abs(ys[j]-ys[p.j]),k=key(i,j);
+        if(cost<(best.get(k)??Infinity)) {best.set(k,cost);previous.set(k,p);pending.push({i,j,cost});}
+      }
+    }
+    throw new Error("联合引用连线布局失败");
+  }
   class TreeGraph {
     constructor(svg, onSelect, onOpen) {
       this.svg = svg;
@@ -70,7 +104,7 @@
         else if (e.key === "-") this.zoom(1 / 1.2);
       });
       this.resize = new ResizeObserver(() => {
-        if (!this.fitted && this.nodes.length) this.fit();
+        if (!this.fitted && this.nodes.length) this.fit(true);
       });
       this.resize.observe(svg);
     }
@@ -89,15 +123,15 @@
       t.k = k;
       this.apply();
     }
-    fit() {
+    fit(initial = false) {
       if (!this.nodes.length) return;
       const maxX = Math.max(...this.nodes.map((n) => n.x + n.width)),
         maxY = Math.max(...this.nodes.map((n) => n.y + n.height));
       const w = this.svg.clientWidth,
         h = this.svg.clientHeight;
       if (!w || !h) return;
-      const k = Math.min(1, (w - 45) / maxX, (h - 85) / maxY);
-      this.transform = { x: (w - maxX * k) / 2, y: 40, k: Math.max(0.05, k) };
+      const k = initial ? Math.min(1,Math.max(0.85,(w-45)/maxX)) : Math.min(1, (w - 45) / maxX, (h - 70) / maxY);
+      this.transform = { x: initial ? 12 : (w - maxX * k) / 2, y: 36, k: Math.max(0.05, k) };
       this.fitted = true;
       this.apply();
     }
@@ -135,13 +169,16 @@
         const a = map.get(edge.source),
           b = map.get(edge.target);
         if (!a || !b) continue;
-        const x1 = a.x + a.width / 2,
-          y1 = a.y + a.height,
-          x2 = b.x + b.width / 2,
-          y2 = b.y;
-        const bend = Math.max(45, Math.abs(y2 - y1) / 2);
+        const x1 = a.x + a.width,
+          y1 = a.y + a.height / 2,
+          x2 = b.x,
+          y2 = b.y + b.height / 2;
+        const sideTree = edge.kind !== "merge" && x2 > x1 && x2 - x1 <= 64;
+        const bend = (x2-x1)/2;
+        const points = sideTree ? null : routeMerge(a,b,this.nodes);
         const p = element("path", {
-          d: `M ${x1} ${y1} C ${x1} ${y1 + bend}, ${x2} ${y2 - bend}, ${x2} ${y2}`,
+          d: sideTree ? `M ${x1} ${y1} C ${x1+bend} ${y1}, ${x2-bend} ${y2}, ${x2} ${y2}`
+            : points.map(([x,y],i)=>`${i?"L":"M"} ${x} ${y}`).join(" "),
           class: `edge ${edge.kind}`,
         });
         p.dataset.target = edge.target;
@@ -149,14 +186,8 @@
           element("title", {}, edge.kind === "merge" ? "联合引用" : "树归属"),
         );
         this.group.append(p);
-        if (edge.kind === "merge")
-          this.group.append(
-            element(
-              "text",
-              { x: (x1 + x2) / 2 + 5, y: (y1 + y2) / 2, class: "edge-label" },
-              "联合引用",
-            ),
-          );
+        // The existing legend and path title identify merge edges; floating
+        // labels must not paint over a node's title in this vertical forest.
       }
       for (const n of this.nodes) {
         const g = element("g", {
@@ -215,7 +246,7 @@
         this.group.append(g);
       }
       this.highlight();
-      if (!this.fitted) this.fit();
+      if (!this.fitted) this.fit(true);
       else this.apply();
     }
     reset() {

@@ -52,6 +52,7 @@ for (const operation of [
   "bind",
   "unbind",
   "sourceTarget",
+  "openObsidian",
   "sourceNavigate",
   "navigationStatus",
   "navigationCancel",

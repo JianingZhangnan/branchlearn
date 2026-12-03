@@ -86,6 +86,13 @@ enum Command {
         session_dir: PathBuf,
         node_id: String,
     },
+    #[command(hide = true)]
+    OpenNote {
+        session_dir: PathBuf,
+        node_id: String,
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 #[derive(Subcommand)]
 enum ArchiveCommand {
@@ -303,6 +310,19 @@ fn run(cli: Cli) -> Result<()> {
                 "stepBridge":"sidecar.ui.navigateToStep","receipt":"native-scroll-highlight",
                 "bridge":"sidecar.ui.toggleConversation","options":{"openSidePanel":false}});
             result
+        }
+        Command::OpenNote {
+            session_dir,
+            node_id,
+            dry_run,
+        } => {
+            let session = c.central_target(&session_dir.to_string_lossy())?;
+            branchlearn::desktop::obsidian_note(
+                &session,
+                &node_id,
+                &c.archive_root_path(),
+                dry_run,
+            )?
         }
     };
     if let Some(commit) = storage::take_diagnostic_commit() {

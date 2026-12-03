@@ -390,6 +390,14 @@ export class BranchTreeService {
     const target = await this.run(["source-target", ctx.sessionDir, data.nodeId], ctx.cwd);
     return this.nativeNavigation.begin(data, ctx, target);
   }
+  async openObsidian(data) {
+    validate(data, true);
+    for (const key of ["path", "filePath", "uri", "vault", "targetDir"])
+      if (data[key] !== undefined) throw new Error("Note paths are resolved from the central archive");
+    const ctx = await this.context(data);
+    if (!ctx.bound) throw new Error("Conversation is not archived");
+    return this.run(["open-note", ctx.sessionDir, data.nodeId], ctx.cwd);
+  }
   async navigationStatus(data) {
     validate(data);
     return this.nativeNavigation.status(data);
