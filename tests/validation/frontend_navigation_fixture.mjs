@@ -12,7 +12,8 @@ const receipt = (cid='original-source',step=37) => ({ok:true,receipt:'native-scr
 async function start(options={}) {
   const elements=new Map(),timers=new Map(),requests=[],calls=[],switches=[];
   let nextTimer=0,callbacks;
-  const el=id=>{if(!elements.has(id))elements.set(id,{id,hidden:true,textContent:'',value:'',dataset:{},
+  const ids=new Set([...fs.readFileSync(appFile.replace(/app\.js$/,'index.html'),'utf8').matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]));
+  const el=id=>{if(!ids.has(id))return null;if(!elements.has(id))elements.set(id,{id,hidden:true,textContent:'',value:'',dataset:{},
     listeners:{},attributes:{},getAttribute(k){return this.attributes[k]??null;},
     setAttribute(k,v){this.attributes[k]=v;},removeAttribute(k){delete this.attributes[k];},
     addEventListener(name,fn){this.listeners[name]=fn;}});return elements.get(id);};
@@ -28,7 +29,7 @@ async function start(options={}) {
   if(options.navigate)sidecar.ui.navigateToStep=(...args)=>{calls.push(args);return options.navigate(...args);};
   const sandbox={console,URL,URLSearchParams,setTimeout:(fn,delay)=>{const id=++nextTimer;timers.set(id,{fn,delay});return id;},
     clearTimeout:id=>timers.delete(id),crypto:{getRandomValues:array=>{array.fill(17);return array;}},
-    document:{hidden:false,fullscreenElement:null,querySelector:selector=>selector==='h1'?el('h1'):({content:ui}),
+    document:{hidden:false,fullscreenElement:null,querySelector:selector=>selector==='meta[name="branchlearn-ui-version"]'?({content:ui}):null,
       getElementById:el,querySelectorAll:()=>[]},location:{search:'',href:'plugin://fixture/ui/'+ui+'/'},
     window:{addEventListener(){},BranchLearnGraph:Graph,BranchLearnPaintDiagnostics:class{capture(){}},sidecar}};
   vm.runInNewContext(fs.readFileSync(appFile,'utf8'),sandbox);
@@ -53,9 +54,10 @@ if(scenario.startsWith('native_')) {
     }
     return {};
   }});
-  f.el('h1').setAttribute('aria-label','original heading label');
+  assert.equal(f.el('h1'),null,'Header must actually be absent in this DOM fixture');
+  f.el('canvas').setAttribute('aria-label','original canvas label');
   await f.callbacks.open('1');
-  assert.equal(f.calls.length,0);assert.equal(f.el('h1').getAttribute('aria-label'),'original heading label');
+  assert.equal(f.calls.length,0);assert.equal(f.el('canvas').getAttribute('aria-label'),'original canvas label');
   assert.equal(f.switches[0][0],'original-source');assert.equal(f.switches[0][1].openSidePanel,true);
   if(['native_bad_step','native_bad_restore','native_maximized','native_missing_layout'].includes(scenario)) {
     assert.equal(f.el('error').hidden,false);

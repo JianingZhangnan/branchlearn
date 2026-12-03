@@ -19,7 +19,9 @@ const nav = new NativeNavigation({ binary: process.execPath, platform: 'win32', 
     return child;
   } });
 const emit = (event) => children.at(-1).stdout.write(JSON.stringify({ requestId, ...event }) + '\n');
-const bound = () => emit({ state: 'bound', conversationId: destination, hwnd: 17, pid: 42, processCreated: '123456789012345678' });
+const binding = { state: 'bound', conversationId: destination, hwnd: 17, pid: 42,
+  processCreated: '123456789012345678',ownerConversationId:owner,inputPolicy:'pointer-motion-allowed-v1' };
+const bound = (extra={}) => emit({...binding,...extra});
 const receipt = (extra = {}) => emit({ state: 'complete', ok: true, receipt: 'native-uia-source-visible',
   conversationId: destination, userStep: 101, layoutRestored: true, layout: 'split', ...extra });
 const close = () => { children.at(-1).stdout.end(); children.at(-1).emit('close', 0); };
@@ -34,6 +36,10 @@ if (scenario === 'reject_client_target') {
   assert.equal((await starting).sourceConversationId, destination);
   assert.deepEqual(children[0].args, ['run', context.sessionDir, '3.1', '--owner', owner, '--request', requestId]);
   assert.equal(children[0].options.windowsHide, true);
+  const metadata=nav.status(data);
+  assert.equal(metadata.boundWindow.hwnd,17);
+  assert.equal(metadata.boundWindow.ownerConversationId,owner);
+  assert.match(metadata.helperSha256,/^[a-f0-9]{64}$/);
   assert.throws(() => nav.status({ ...data, conversationId: 'unrelated' }), /Unknown/);
   receipt(); await tick();
   assert.equal(nav.status({ ...data, conversationId: destination }).state, 'complete');
@@ -65,9 +71,22 @@ if (scenario === 'reject_client_target') {
   const second = nav.begin(secondData, context, target);
   await tick(); assert.equal(children.length, 1); assert.equal(children[0].stdin.writableEnded, true);
   close(); await tick(); assert.equal(children.length, 2);
-  emit({ state: 'bound', requestId: secondData.requestId, conversationId: destination, hwnd: 17, pid: 42, processCreated: '123' });
+  bound({requestId:secondData.requestId});
   await second;
   emit({ state: 'failed', requestId: secondData.requestId, error: 'synthetic-stop', layoutRestored: true }); close();
+} else if (scenario === 'obsolete_input_policy' || scenario==='wrong_binding_owner') {
+  const starting=nav.begin(data,context,target);
+  bound(scenario==='obsolete_input_policy'?{inputPolicy:'get-last-input-info'}:{ownerConversationId:'unrelated'});
+  await assert.rejects(starting,/定位组件|update/i);
+  assert.equal(nav.status(data).reason,'helper-input-policy-mismatch');
+  assert.equal(children[0].stdin.writableEnded,true);close();
+} else if (scenario === 'input_classification_diagnostic') {
+  const starting=nav.begin(data,context,target);bound();await starting;
+  emit({state:'failed',error:'navigation cancelled: mouse wheel',failedPhase:'verify-position',layoutRestored:true,
+    inputObservation:{policy:'pointer-motion-allowed-v1',pointerMoves:18,intervention:'mouse-wheel'}});
+  await tick();const status=nav.status(data);
+  assert.equal(status.phase,'verify-position');assert.equal(status.inputObservation.intervention,'mouse-wheel');
+  assert.equal(status.inputObservation.pointerMoves,18);assert(status.error.includes('已取消'));close();
 } else if (scenario === 'close_prevents_new_work') {
   await nav.close(); await assert.rejects(nav.begin(data, context, target)); assert.equal(children.length, 0);
 } else throw new Error('unknown scenario');

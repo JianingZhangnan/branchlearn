@@ -41,3 +41,11 @@ class NativeNavigationContract(unittest.TestCase):
 
     def test_closed_service_starts_no_more_helpers(self):
         self.run_case('close_prevents_new_work')
+
+    def test_obsolete_input_policy_and_wrong_owner_refused(self):
+        for case in ['obsolete_input_policy', 'wrong_binding_owner']:
+            with self.subTest(case=case):
+                self.run_case(case)
+
+    def test_failed_input_kind_and_original_phase_survive_for_diagnosis(self):
+        self.run_case('input_classification_diagnostic')

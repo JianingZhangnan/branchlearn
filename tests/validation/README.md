@@ -41,20 +41,37 @@ root; workspace configuration cannot redirect them. Migration tests cover backup
 hash verification, conflicts, retry receipts and configuration updates. Directory
 alias tests accept a legitimate root alias and reject child aliases escaping it.
 
-The current suite discovers 148 Python tests plus 5 Rust public-API tests. Hosted
-CI explicitly skips 19 installed-SDK tests (13 SidecarHttp + 6 DiagnosticHttp);
+Spec06 additionally requires all 13 existing real nodes, ordinary pointer motion,
+four active-input cancellation classes, vertical roots and sideways branches,
+a single compact title row and complete header removal. Only the bottom button
+opens the current central Markdown in Obsidian; tree double-click stays native
+AGY navigation. Actual central-vault registration and visible renamed-file content
+are separate UI gates. Historical sampled navigation passes are superseded by the
+user's whole-tree failure and do not satisfy this matrix.
+
+The current suite discovers 160 Python tests plus 5 Rust public-API tests. Hosted
+CI explicitly skips 20 installed-SDK tests (14 SidecarHttp + 6 DiagnosticHttp);
 those must run locally. Counts describe coverage, not a passing result: consult
 the exact-head run and private acceptance report for failures and real-app gates.
 Five synthetic offline-candidate tests check strict compression streams and
 refusal of unknown PE/security metadata, protected-region mutation and relocation
 overlap. They neither require vendor binaries nor execute a candidate. Private
 static binary/source audits and scratch rollback rehearsals stay outside Git.
-Fourteen caller fixtures check capability fallback, correlated native ACKs, invalid
+Fourteen caller tests check capability fallback, correlated native ACKs, invalid
 sources/receipts, timeouts and conversation/request races. Thirteen transaction
 tests use only invented opaque files under isolated temporary directories. They
 cover interruption/recovery, live-owner refusal, unknown updates, damaged backups,
 ancestor aliases, lock exclusion, candidate-independent recovery and backup history.
 They never execute a candidate or call the real host apply/rollback CLI.
+Ten companion protocol tests also reject an obsolete input policy and incorrect
+owner identity, and preserve actual failure-phase/input-kind diagnostics. Five
+Spec06 UI checks execute actual layout/SVG code on invented branching forests,
+check card/edge geometry and controls, and inspect real markup. DOM fixtures use
+the actual HTML element IDs so removed header/title references fail. Four central
+Obsidian CLI checks use isolated registry fixtures and dry-run dispatch only.
+The optional Windows input observer records bounded event categories outside Git;
+it never injects input and its traces alone do not establish causality.
+
 Ten original-turn mapping cases cover sparse steps, pending inputs, duplicate
 body/tag conflicts, identical-record deduplication, incomplete sources and original
 cross-conversation identity, including complete question uniqueness across pending,

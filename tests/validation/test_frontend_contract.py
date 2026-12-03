@@ -14,7 +14,9 @@ class FrontendContract(unittest.TestCase):
 import fs from 'node:fs';
 import vm from 'node:vm';
 const elements = new Map();
+const ids=new Set([...fs.readFileSync(process.argv[1].replace(/app\.js$/,'index.html'),'utf8').matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]));
 const el = id => {
+  if(!ids.has(id))return null;
   if(!elements.has(id)) elements.set(id,{id,hidden:true,textContent:'',value:'',dataset:{},listeners:{},
     addEventListener(name,fn){this.listeners[name]=fn;}});
   return elements.get(id);
@@ -47,9 +49,14 @@ callbacks.select(node.id);
 await new Promise(setImmediate);
 if(requests.length!==initial)throw Error('Single click caused a backend request');
 if(switches.length)throw Error('Single click navigated');
-if(el('node-title').textContent!==node.title)throw Error('Title editing metadata missing');
+if(el('node-name').value!==node.title)throw Error('Title editing metadata missing');
+if(el('node-title')!==null)throw Error('Repeated title row remains');
+await el('open').listeners.click();
+if(!requests.at(-1).route.endsWith('/openObsidian')||requests.at(-1).body.nodeId!==node.id)throw Error('Bottom button must open selected central note');
+if('path' in requests.at(-1).body||'uri' in requests.at(-1).body)throw Error('Client supplied arbitrary desktop path');
+const beforeDouble=requests.length;
 await callbacks.open(node.id);
-if(requests.length!==initial+1 || !requests.at(-1).route.endsWith('/sourceTarget'))throw Error('Wrong double-click request');
+if(requests.length!==beforeDouble+1 || !requests.at(-1).route.endsWith('/sourceTarget'))throw Error('Wrong double-click request');
 if(switches.length!==1||switches[0][0]!==original)throw Error('Wrong source conversation');
 if('stepIndex' in switches[0][1]||'turnIndex' in switches[0][1])throw Error('Invented unsupported bridge options');
 if(el('error').hidden||!el('error').textContent)throw Error('Exact-position gap hidden');

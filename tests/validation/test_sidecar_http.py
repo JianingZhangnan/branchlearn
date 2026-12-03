@@ -71,14 +71,14 @@ class SidecarHttp(CliContract):
             return response.status, response.read().decode('utf-8'), response.headers
 
     def test_all_note_routes_require_authentication(self):
-        for operation in ['tree', 'rename', 'bind', 'unbind', 'sourceTarget']:
+        for operation in ['tree', 'rename', 'bind', 'unbind', 'sourceTarget', 'openObsidian']:
             with self.subTest(operation=operation):
                 status, body, _ = self.request('/api/branch/' + operation, {'conversationId': CID}, authorized=False)
                 self.assertEqual(status, 401)
                 self.assertNotIn(ROOT_TEXT, body)
 
     def test_note_routes_reject_get(self):
-        for operation in ['tree', 'rename', 'bind', 'unbind', 'sourceTarget']:
+        for operation in ['tree', 'rename', 'bind', 'unbind', 'sourceTarget', 'openObsidian']:
             with self.subTest(operation=operation):
                 status, _, _ = self.request('/api/branch/' + operation, method='GET')
                 self.assertEqual(status, 405)
@@ -93,6 +93,13 @@ class SidecarHttp(CliContract):
         _, html, _ = self.request('/', method='GET', authorized=False)
         for removed in ['id="target"', 'id="question"', 'id="answer"', 'id="reveal"']:
             self.assertNotIn(removed, html)
+
+    def test_obsidian_open_rejects_client_paths_before_dispatch(self):
+        for key in ['path', 'filePath', 'uri', 'vault', 'targetDir']:
+            status, body, _ = self.request('/api/branch/openObsidian',
+                {'conversationId': CID, 'nodeId': '1', key: 'outside-or-injected'})
+            self.assertNotEqual(status, 200, body)
+            self.assertNotIn(ROOT_TEXT, body)
 
     def test_unbound_tree_is_read_only_and_cannot_enable_development_chat(self):
         self.configure(conversation_bindings={}, activation_mode='bound_only')

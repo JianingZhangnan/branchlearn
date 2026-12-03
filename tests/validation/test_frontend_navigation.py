@@ -7,7 +7,7 @@ import unittest
 
 
 class FrontendNavigation(unittest.TestCase):
-    def test_native_helper_correlates_receipt_and_restores_existing_heading(self):
+    def test_native_helper_correlates_receipt_and_restores_retained_canvas_label(self):
         self.run_scenario('native_success')
 
     def test_native_helper_rejects_wrong_source_step(self):
