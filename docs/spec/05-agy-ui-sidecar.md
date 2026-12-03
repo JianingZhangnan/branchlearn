@@ -94,10 +94,12 @@
 - 底部元信息：`N 个追问分支` / `引用自 1.1` / 匹配置信度轻提示（仅 `fallback` 时提示 `⚠ 兜底挂载`）。
 
 ### 4.3 交互、原对话回跳与热刷新
-- **单击节点**：下方精简区仅展示节点编号、当前标题、标题编辑框（`保存标题`）与 `↗ 打开 AGY 原会话` 按钮；**不展示问题/引用/回答正文预览**。
-- **双击节点 / 点击 `↗ 打开 AGY 原会话`**：
-  - **目标交互**：跳回 AGY 原对话对应位置（复用 AGY 原生左侧时间线圆点定位机制），且**不修改 AGY 本体或 `sidecar_sdk`**（早先开发评审阶段的宿主静态补丁方案未获批准并已被本方案替代）。
-  - **Windows 原生 UIA 导航（`nativeHelperAvailable === true`）**：前端在标题 `h1` 挂设临时 `aria-label` 请求标记并调用 `/api/branch/sourceNavigate` 启动 `branchlearn-native.exe`（跨会话时先经 `toggleConversation(targetCid, { openSidePanel: true })` 切至源会话），随后轮询 `/api/branch/navigationStatus` 等待 `native-uia-source-visible` 与 `layoutRestored === true` 回执。定位期间需**保持目标 AGY 窗口在前台**（前台丢失或用户操作即安全取消，不修改草稿/输入框或左侧栏），helper 会**临时隐藏/还原右侧面板**以操作原生时间线圆点并校验原提问可见，完成后**自动恢复右侧面板状态**。目前真实树双击实机验收仍在进行中，尚未标记为实机已通过。
+- **单击节点**：下方精简区仅展示节点编号、当前标题、标题编辑框（`保存标题`）与 `↗ 打开 AGY 原会话` 按钮，**不触发定位跳转**；**不展示问题/引用/回答正文预览**。
+- **双击节点或点击 `↗ 打开 AGY 原会话`（发起定位）**：
+  - **目标交互**：跳回 AGY 原对话对应位置（复用 AGY 原生左侧时间线圆点定位机制），且**不修改 AGY 本体或 `sidecar_sdk`**（不重启宿主，早先宿主静态补丁方案未获批准并已被本方案替代）。
+  - **Windows 原生 UIA 导航（`nativeHelperAvailable === true`）**：前端调用 `/api/branch/sourceNavigate` 启动 `branchlearn-native.exe`（跨会话时经 `toggleConversation(targetCid, { openSidePanel: true })` 切至源会话），随后轮询 `/api/branch/navigationStatus` 等待 `native-uia-source-visible`、`layoutRestored === true` 与 `layout === "split"` 回执。定位期间需**保持目标 AGY 窗口在前台**（前台丢失或用户操作即安全取消，不修改草稿/输入框或左侧栏）；
+    - **布局规则**：成功后若原本为最大化树视图则保留为左右分栏（保留“对话树”页签并校验原提问消息可见），普通分栏保持分栏；仅在失败或取消时尝试恢复原有右侧面板布局（如原最大化状态）。
+    - **位置核对与边界**：在没有收到原生实时位置通知时，必须同时核对完整精确的用户提问气泡、消息处于原生视口起始位置以及目标 `Turn` 当前选中状态（禁止仅凭当前 ordinal 判定成功）；无文字的纯图片问题目前缺少独立位置证明，暂不支持精确定位；普通短追问已作匹配处理，具体实机范围以 QA 最终验收为准。
   - **macOS / Linux 及无 helper 回退**：非 Windows 平台无 `branchlearn-native` UIA 辅助程序（`nativeHelperAvailable === false`）；若运行宿主未提供 `sidecar.ui.navigateToStep`，前端仅调用 `window.sidecar.ui.toggleConversation(sourceConversationId, { openSidePanel: false })` 切换回原对话，并显式提示“当前宿主尚未向插件开放原轮次定位，无法自动跳到该条消息”。
 - **自动热刷新**：Sidecar 后端基于 `fs.watch`（防抖 150ms）维护递增 `revision` 号；前端轻量轮询 `revision`，当 `Stop` Hook 写完新节点或外部改名文件时，AGY 侧栏树在 **`< 500ms`** 内自动刷新。
 - **未绑定 / 迁移提示引导**：
