@@ -203,5 +203,5 @@ branchlearn/
 1. **历史真对话回放**：用本机真实长对话 `transcript_full.jsonl` 执行 `branchlearn import`，在 Obsidian 中检查公式渲染零报错、节点层级与源块锚点准确、手写图片加载正常、Graph View 拓扑无误。
 2. **AGY Live Hook、中央归档与 Aux Pane 唯一插件联调**：在测试工作区启用 `hooks.json` 并部署升级后的唯一对话树插件，连续完成 5 轮混合追问（无引用 / 单引用 / 联合引用 / 公式引用 / 改名后追问），核验：
    - Rust 二进制 Hook 平均端到端耗时 **`< 15ms`**（门禁保留，不因架构重构免除）、AI 零干扰、重复触发幂等、归档始终落入项目与 FPKS 之外的 `archive_root`；
-   - AGY Aux Pane 树状视图 `< 500ms` 自动热刷新，实线树边与虚线联合引用边正确显示，支持内联改名、中央默认路径一键开启、以及双击回跳 AGY 原对话（Windows 下通过独立 `branchlearn-native.exe` UIA 辅助程序驱动原生时间线且不修改 AGY/SDK；macOS/Linux 回退切换原对话；实机双击通过前不宣称精确定位已交付）；
+   - AGY Aux Pane 树状视图 `< 500ms` 自动热刷新，实线树边与虚线联合引用边正确显示，支持内联改名、中央默认路径一键开启、以及双击回跳 AGY 原对话（Windows 下通过独立 `branchlearn-native.exe` UIA 辅助程序驱动原生时间线且不修改 AGY/SDK，同会话真实双击已在 `7779b00` 验证交付；跨会话尚仅受控验证，纯图片无文字提问暂不支持，macOS/Linux 回退切换原对话）；
    - `~/.gemini/config/plugins/` 下严格仅保留唯一一个对话树插件。
