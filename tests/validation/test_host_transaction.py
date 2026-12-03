@@ -28,7 +28,11 @@ class HostTransactionContract(unittest.TestCase):
     def fixture(self, checkpoint=lambda _: None):
         temporary = tempfile.TemporaryDirectory(prefix='branchlearn-transaction-')
         self.addCleanup(temporary.cleanup)
-        root = Path(temporary.name)
+        # This maintenance engine deliberately rejects every ancestor alias.
+        # Give positive transaction cases a physical root; explicit alias
+        # refusal cases below create their own aliases. CLI-routing fixtures
+        # retain the original TEMP spelling and continue testing alias support.
+        root = Path(temporary.name).resolve()
         sdk, controls, artifacts = (root / name for name in ('sdk', 'controls', 'artifacts'))
         for directory in (sdk, controls, artifacts):
             directory.mkdir()
