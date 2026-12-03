@@ -93,8 +93,9 @@
 ### 4.3 交互、原对话回跳与热刷新
 - **单击节点**：下方精简区仅展示节点编号、当前标题、标题编辑框（`保存标题`）与 `↗ 打开 AGY 原会话` 按钮；**不展示问题/引用/回答正文预览**。
 - **双击节点 / 点击 `↗ 打开 AGY 原会话`**：
-  - **目标交互**：跳回 AGY 原对话对应位置（设计方向为复用 AGY 原生左侧时间线圆点定位机制）；
-  - **当前实际能力与宿主缺口**：当前已安装 AGY 宿主 / SDK 尚未向 Sidecar 开放 step 导航接口（`1.5.22` CLI 及现网宿主均无该 bridge，`navigation.exactPosition === false`）。因此前端仅调用 `window.sidecar.ui.toggleConversation(sourceConversationId, { openSidePanel: false })` 切换到原对话，并显式提示“当前宿主尚未开放原轮次定位，无法自动跳到该条消息”。精确位置跳转有待后续宿主源码或可部署构建支持；仓库内的离线 bridge 提案与受控脚本不代表真实宿主集成。
+  - **目标交互**：跳回 AGY 原对话对应位置（复用原生左侧时间线圆点定位机制）；
+  - **Caller 契约与部署边界**：前端调用 `sourceTarget` 校验 `mappingVerified === true` 与 `nativeTurnStartStepIndex` 后，仅当运行宿主实际提供 `window.sidecar.ui.navigateToStep(CID, startStepIndex)` 时才发起定位，并严格校验 `ok === true`、`receipt === "native-scroll-highlight"`、`requestId` 与 `paneSequence >= 1`（`6000ms` 超时保护，不伪造成功）；未提供该能力时回退调用 `window.sidecar.ui.toggleConversation(sourceConversationId, { openSidePanel: false })` 切换回原对话，并显式提示“当前宿主尚未向插件开放原轮次定位，无法自动跳到该条消息”。
+  - **当前实际交付状态**：虽然 `a8fa2de` 已在私有工作区完成静态宿主 candidate、frontend caller 与可逆事务工具（默认只读 `dryrun`、`8` 文件备份、`2` 目标、精确 SHA-256、活跃 `owner` 拒绝）的离线/事务验证，但**实际运行宿主尚未修改，精确位置跳转仍未正式交付**，需待用户明确批准宿主 `apply`、正常重启及真实环境验收后方可确认。
 - **自动热刷新**：Sidecar 后端基于 `fs.watch`（防抖 150ms）维护递增 `revision` 号；前端轻量轮询 `revision`，当 `Stop` Hook 写完新节点或外部改名文件时，AGY 侧栏树在 **`< 500ms`** 内自动刷新。
 - **未绑定 / 迁移提示引导**：
   - 未绑定时仅展示极简中央归档说明与 `[开启并导入已有轮次]` 按钮，**不要求输入任意目标目录**；
