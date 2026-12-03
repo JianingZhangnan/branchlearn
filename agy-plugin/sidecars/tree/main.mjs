@@ -52,6 +52,9 @@ for (const operation of [
   "bind",
   "unbind",
   "sourceTarget",
+  "sourceNavigate",
+  "navigationStatus",
+  "navigationCancel",
   "diagnostics",
 ]) {
   app.api(
@@ -86,7 +89,7 @@ let closing = false;
 async function close() {
   if (closing) return;
   closing = true;
-  service.close();
+  await service.close();
   await app.close();
 }
 for (const signal of ["SIGINT", "SIGTERM"])

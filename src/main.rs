@@ -293,29 +293,16 @@ fn run(cli: Cli) -> Result<()> {
             session_dir,
             node_id,
         } => {
-            let state = storage::load_state(&session_dir)?;
-            let node = state.nodes.get(&node_id).context("source node not found")?;
-            validate_cid(&node.conversation_id)?;
-            let source = state
-                .conversations
-                .get(&node.conversation_id)
-                .filter(|c| !c.transcript_path.is_empty())
-                .map(|c| PathBuf::from(&c.transcript_path))
-                .unwrap_or_else(|| transcript_for(&node.conversation_id));
-            let turns = transcript::parse_transcript(
-                &source,
-                &node.conversation_id,
+            let mut result = serde_json::to_value(branchlearn::navigation::target(
+                &session_dir,
+                &node_id,
                 &c.answer_capture_mode,
-            )?;
-            if !turns
-                .iter()
-                .any(|t| t.user_step == node.user_step && t.assistant_step == node.assistant_step)
-            {
-                bail!("source step mapping is no longer present in the complete transcript");
-            }
-            json!({"sourceConversationId":node.conversation_id,"userStep":node.user_step,"assistantStep":node.assistant_step,
-                "nativeTurnStartStepIndex":node.user_step,"mappingVerified":true,
-                "navigation":{"conversationSwitch":true,"exactPosition":false,"reason":"requires-renderer-step-capability-and-ack","stepBridge":"sidecar.ui.navigateToStep","receipt":"native-scroll-highlight","bridge":"sidecar.ui.toggleConversation","options":{"openSidePanel":false}}})
+            )?)?;
+            result["navigation"] = json!({"conversationSwitch":true,"exactPosition":false,
+                "reason":"requires-native-helper-receipt","nativeHelper":cfg!(windows),
+                "stepBridge":"sidecar.ui.navigateToStep","receipt":"native-scroll-highlight",
+                "bridge":"sidecar.ui.toggleConversation","options":{"openSidePanel":false}});
+            result
         }
     };
     if let Some(commit) = storage::take_diagnostic_commit() {

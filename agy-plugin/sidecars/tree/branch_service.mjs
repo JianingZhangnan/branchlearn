@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { PaintDiagnostics, digest } from "./paint_diagnostics.mjs";
+import { NativeNavigation, nativeBinary } from "./native_navigation.mjs";
 
 const execute = promisify(execFile);
 const ID = /^[1-9]\d*(?:\.[1-9]\d*)*$/;
@@ -90,6 +91,7 @@ export class BranchTreeService {
         }
       });
     this.sessions = new Map();
+    this.nativeNavigation = new NativeNavigation({ binary: nativeBinary(this.binary), env: runtimeEnv });
   }
   async context(data) {
     validate(data);
@@ -378,14 +380,31 @@ export class BranchTreeService {
     validate(data, true);
     const ctx = await this.context(data);
     if (!ctx.bound) throw new Error("Conversation is not archived");
-    return this.run(["source-target", ctx.sessionDir, data.nodeId], ctx.cwd);
+    const target = await this.run(["source-target", ctx.sessionDir, data.nodeId], ctx.cwd);
+    return { ...target, navigation: { ...target.navigation, nativeHelperAvailable: this.nativeNavigation.available } };
+  }
+  async sourceNavigate(data) {
+    validate(data, true);
+    const ctx = await this.context(data);
+    if (!ctx.bound) throw new Error("Conversation is not archived");
+    const target = await this.run(["source-target", ctx.sessionDir, data.nodeId], ctx.cwd);
+    return this.nativeNavigation.begin(data, ctx, target);
+  }
+  async navigationStatus(data) {
+    validate(data);
+    return this.nativeNavigation.status(data);
+  }
+  async navigationCancel(data) {
+    validate(data);
+    return this.nativeNavigation.cancel(data);
   }
   dispose(s) {
     clearTimeout(s.timer);
     for (const w of s.watchers) w.close();
   }
-  close() {
+  async close() {
     for (const s of this.sessions.values()) this.dispose(s);
     this.sessions.clear();
+    await this.nativeNavigation.close();
   }
 }

@@ -32,6 +32,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path package | Out-Null
           Copy-Item target/${{ matrix.target }}/release/branchlearn.exe package/
+          Copy-Item target/${{ matrix.target }}/release/branchlearn-native.exe package/
           Copy-Item agy-plugin package/agy-plugin -Recurse
           Copy-Item LICENSE package/
           Compress-Archive -Path package/* -DestinationPath branchlearn-${{ matrix.target }}.zip

@@ -26,6 +26,7 @@
   let editingNode = "";
   let navigationGeneration = 0,
     navigationDestination = "";
+  let activeNativeRequest = null;
   const paintDiagnostics = new window.BranchLearnPaintDiagnostics(
     (data) => api("diagnostics", data),
     () => activeDiagnostic,
@@ -95,6 +96,71 @@
         !/^[a-zA-Z0-9_-]{1,200}$/.test(target.sourceConversationId || "")
       )
         throw new Error("原消息来源尚未验证，无法定位。");
+      if (target.navigation?.nativeHelperAvailable === true) {
+        const requestId = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+          (b) => b.toString(16).padStart(2, "0")).join("");
+        const marker = `BranchLearn navigation ${requestId}`;
+        const heading = document.querySelector("h1");
+        const existingLabel = heading.getAttribute("aria-label");
+        const previousLabel = existingLabel?.startsWith("BranchLearn navigation ") ? null : existingLabel;
+        if (activeNativeRequest) {
+          await api("navigationCancel", activeNativeRequest).catch(() => {});
+        }
+        activeNativeRequest = { requestId, conversationId: owner };
+        heading.setAttribute("aria-label", marker);
+        navigationDestination = target.sourceConversationId;
+        try {
+          const bound = await api("sourceNavigate", {
+            nodeId: id, requestId, conversationId: owner,
+          });
+          if (generation !== navigationGeneration || current() !== owner) {
+            await api("navigationCancel", { requestId, conversationId: owner });
+            return;
+          }
+          if (bound.state !== "bound" || bound.requestId !== requestId
+            || bound.sourceConversationId !== target.sourceConversationId)
+            throw new Error("原消息来源未能确认，请重试。");
+          if (owner !== target.sourceConversationId) {
+            if (!window.sidecar?.ui?.toggleConversation)
+              throw new Error("当前 AGY 无法切换到原会话。");
+            // Existing supported switch retains native context/draft and copies
+            // this right-side tree tab. The helper waits for actual native CID.
+            window.sidecar.ui.toggleConversation(target.sourceConversationId, {
+              openSidePanel: true,
+            });
+          }
+          const deadline = Date.now() + 35000;
+          while (Date.now() < deadline) {
+            if (generation !== navigationGeneration) {
+              await api("navigationCancel", { requestId, conversationId: owner });
+              return;
+            }
+            const status = await api("navigationStatus", { requestId, conversationId: owner });
+            if (status.state === "complete") {
+              if (status.receipt?.ok !== true || status.receipt.requestId !== requestId
+                || status.receipt.receipt !== "native-uia-source-visible"
+                || status.receipt.conversationId !== target.sourceConversationId
+                || status.receipt.userStep !== target.userStep
+                || status.receipt.layoutRestored !== true)
+                throw new Error("原消息定位尚未完成，请重试。");
+              $("error").hidden = true;
+              return status.receipt;
+            }
+            if (status.state === "failed") throw new Error(status.error);
+            await new Promise((resolve) => setTimeout(resolve, 150));
+          }
+          throw new Error("原消息定位超时，请重试。");
+        } catch (error) {
+          await api("navigationCancel", { requestId, conversationId: owner }).catch(() => {});
+          throw error;
+        } finally {
+          if (heading.getAttribute("aria-label") === marker) {
+            if (previousLabel === null) heading.removeAttribute("aria-label");
+            else heading.setAttribute("aria-label", previousLabel);
+          }
+          if (activeNativeRequest?.requestId === requestId) activeNativeRequest = null;
+        }
+      }
       if (typeof window.sidecar?.ui?.navigateToStep === "function") {
         if (
           target.mappingVerified !== true ||
@@ -142,7 +208,7 @@
       });
       error(
         new Error(
-          "已请求打开 AGY 原会话。当前宿主尚未向插件开放原轮次定位，无法自动跳到该条消息。",
+          "已打开原会话，当前设备暂时无法定位到这条消息。",
         ),
       );
     } catch (e) {

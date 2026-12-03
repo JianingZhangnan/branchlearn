@@ -20,7 +20,18 @@ try {
     Expand-Archive -LiteralPath $archive -DestinationPath (Join-Path $staging 'payload')
     $executable = Join-Path $staging 'payload/branchlearn.exe'
     if (-not (Test-Path -LiteralPath $executable)) { throw 'Release binary is missing' }
+    $nativeHelper = Join-Path $staging 'payload/branchlearn-native.exe'
+    if (-not (Test-Path -LiteralPath $nativeHelper)) { throw 'Native navigation helper is missing' }
     New-Item -ItemType Directory -Path $bin -Force | Out-Null
+    # The helper is independent of AGY/SDK and is only started on user navigation.
+    # Replacing it while a navigation owns the layout must fail, not terminate it.
+    $newHelper = Join-Path $bin ('.branchlearn-native-new-' + [guid]::NewGuid().ToString('N') + '.exe')
+    try {
+        Copy-Item -LiteralPath $nativeHelper -Destination $newHelper
+        Move-Item -LiteralPath $newHelper -Destination (Join-Path $bin 'branchlearn-native.exe') -Force
+    } finally {
+        if (Test-Path -LiteralPath $newHelper) { Remove-Item -LiteralPath $newHelper -Force }
+    }
     $newBinary = Join-Path $bin ('.branchlearn-new-' + [guid]::NewGuid().ToString('N') + '.exe')
     try {
         Copy-Item -LiteralPath $executable -Destination $newBinary
