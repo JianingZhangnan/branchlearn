@@ -1,7 +1,7 @@
 # BranchLearn — 产品需求文档（PRD）
 
 - **项目名称**：BranchLearn（远端仓库：`github.com/JianingZhangnan/branchlearn`）
-- **当前阶段**：v0.1 — **AGY Hook 方案（Phase 1 MVP，Rust 原生核心 + AGY 唯一对话树插件）**
+- **当前版本**：1.0.0 — **AGY Hook 方案（Phase 1 MVP，Rust 原生核心 + AGY 唯一对话树插件）**
 - **配套技术规格**：[docs/spec/README.md](./spec/README.md)
 - **日期**：2026-12-03
 - **目标用户**：使用 Antigravity（AGY）进行深度学习（特别是数学、理论物理等高密度 LaTeX 学科），并以 Obsidian（如 FPKS）作为知识库的学习者。
@@ -83,8 +83,9 @@ Q5（联合引用 Answer 2 与 1.1.1）──▶ Answer 3      ──▶ 按 LCA
 
 ### 4.2 推荐日常使用姿势
 
+- **默认归档位置在项目与 FPKS 之外**：集中写入可配置的中央 `archive_root`（Windows 默认 `D:/learn/Branchlearn`，其他平台默认 `~/.branchlearn/archive`），彻底脱离具体代码仓库与 FPKS 笔记库目录；
 - **提问与引用都在 AGY 完成**：在 AGY 中框选历史回答生成 `@[Quote]` 追问以触发分支挂载；不带 `@[Quote]` 的直接提问（无论是否自行贴入文本或公式）一律按最外层主线追问处理，保持分支语义严格一致。
-- **阅读与复盘切去 Obsidian**：AGY 回答完 0.1 秒内静默同步进 Obsidian，长对话复盘、跳查支线与全局浏览均在 Obsidian 树状小文件中进行，从而摆脱 AGY 线性长窗的滑动卡顿。
+- **树览、改名与原对话回跳在 AGY 侧栏完成**：AGY 回答完静默同步进中央归档目录；侧栏“对话树”专注呈现树/DAG 结构、节点标题改名与双击回跳 AGY 原对话（目标为跳到对应时间线圆点位置；在宿主未开放精确步长跳转前先切回原会话并明确提示），不再承担正文预览或双击唤起 Obsidian。Markdown 树节点与 `_index.md` 仍保留完整公式与双链协议供独立阅读与工具消费。
 
 ### 4.3 核心用户故事
 
@@ -98,7 +99,7 @@ Q5（联合引用 Answer 2 与 1.1.1）──▶ Answer 3      ──▶ 按 LCA
 | US-6 | 提问时上传手写笔记照片或教材截图 | 自动拷贝至学习目录 `assets/`，节点文件用 `![[assets/...]]` 持久化嵌入 |
 | US-7 | 对过去已经聊完的整段 AGY 长对话补建学习树 | 运行离线 CLI `branchlearn import` 一键回放生成完整树与 `_index.md` |
 | US-8 | 随时全局鸟瞰学习树结构与跨分支关系 | 自动维护 `_index.md`，含层级目录树双链、问题摘要与 Mermaid 拓扑图 |
-| US-9 | 在 AGY 内一边对话一边直接看到实时生长的树状视图，不必来回切窗口 | 在 AGY 侧栏（Aux Pane）唯一的对话树插件中实时显示引用驱动的知识树与联合引用边，支持点击预览、内联改名、一键绑定当前会话、双击跳转 Obsidian |
+| US-9 | 在 AGY 内一边对话一边直接看到实时生长的树状视图，并从树节点跳回原对话 | 在 AGY 侧栏（Aux Pane）唯一的对话树插件中实时显示引用驱动的知识树与联合引用边，支持内联改名、一键开启当前会话并自动写入中央目录、双击跳回 AGY 原对话（目标为复用原生时间线定位到对应消息；当前宿主缺失 step 桥时先切回原对话并明确提示；取消正文预览与双击打开 Obsidian） |
 | US-10 | 不想在 AGY 里同时挂两个互相打架的对话树插件 | 用新版引用知识树插件原地替换旧 `conversation-tree` 插件，完全移除旧的会话分叉副模式，最终 AGY 内仅保留唯一一个轻量对话树插件 |
 
 ---
@@ -108,8 +109,10 @@ Q5（联合引用 Answer 2 与 1.1.1）──▶ Answer 3      ──▶ 按 LCA
 ### 5.1 静默捕获与作用域管理（P0）
 - **触发源**：挂载 AGY `Stop` Hook，仅在正常结束（`terminationReason == "NO_TOOL_CALL"`）且出现新完整回答时触发。
 - **全量无损读取**：自动优先读取 `transcript_full.jsonl`，避免 `transcript.jsonl` 对长回答的 `truncated_fields` 截断。
-- **精准作用域**：支持按工作区白名单或显式会话绑定开启，确保普通开发/调试对话不污染 Obsidian 笔记库。
-- **不与 FPKS 写作规则冲突**：当工作区在 `FPKS` 内时，用户保持默认的“快答模式”纯聊天（不触发 `笔记写作规范.md` 写文件与质检流程），由 BranchLearn 在外部静默落盘。
+- **精准作用域与工作区外中央隔离**：
+  - 默认 `activation_mode` 为 `bound_only`，仅显式开启/绑定的学习会话才会捕获归档；若启用 `workspace_allowlist` / `workspace_denylist`，工作区规则仅控制是否启用，归档落点仍始终位于项目与 FPKS 之外的中央 `archive_root`（按稳定项目目录与会话目录隔离存放）；
+  - 需区分**工作区外存储隔离**与 **OS 级访问控制**：将归档放在项目/FPKS 目录之外可避免污染仓库、FPKS 规范目录与同步盘缓存，但并非 OS 权限沙箱，不宣称模型绝对无法读取同机其他路径的文件。
+- **不与 FPKS 写作规则冲突**：当工作区在 `FPKS` 内时，用户保持默认的“快答模式”纯聊天（不触发 `笔记写作规范.md` 写文件与质检流程），由 BranchLearn 静默落盘至项目与 FPKS 之外的中央归档目录。
 
 ### 5.2 树与 DAG 统一落点规则（“树定落点，双链保图”）（P0）
 文件系统编号本质是树，Obsidian 双链本质是图，二者通过统一的 **最近公共祖先（LCA）规则** 融为一体：
@@ -147,18 +150,19 @@ Q5（联合引用 Answer 2 与 1.1.1）──▶ Answer 3      ──▶ 按 LCA
 ### 5.6 AGY 侧栏交互树视图与单一插件替换（P0）
 - **唯一插件与聚焦原则**：复用本机已有 `conversation-tree`（`~/.gemini/config/plugins/conversation-tree`）的 Sidecar UI 画布基础，原地替换为纯**引用知识树（Quote Tree / DAG）**插件，**完全移除原有的 `ForkConversation` 会话分叉副模式**以减轻开发与维护压力，最终在 AGY 中严格只保留这唯一一个对话树插件。
 - **核心视图能力**：
-  - 自动识别当前 AGY 活跃 `conversationId`，实时读取对应学习目录的 `.branchlearn/state.json` 与最新磁盘文件名并渲染交互式画布（平移、缩放、适配整树、定位最新节点）；
+  - 自动识别当前 AGY 活跃 `conversationId`，只读查询路由状态（未绑定时仅展示中央默认归档提示，不偷偷创建绑定），实时读取对应中央学习目录的 `.branchlearn/state.json` 与最新磁盘文件名并渲染交互式画布（平移、缩放、适配整树、定位最新节点）；
   - 实线边表示树状归属（`mount_parent`），虚线边表示联合引用（DAG 跨分支汇合边）；
-  - 点击节点可在面板内查看该节点的提问、引用摘录与回答预览，支持**直接在 AGY 面板内重命名节点标题**（同步修改磁盘文件名与 `_index.md`）以及**一键/双击在 Obsidian 中打开对应笔记**；
-  - 面板内提供一键“绑定/启用当前对话到 Obsidian 学习目录”入口，无需手改 JSON 配置。
+  - **精简聚焦交互**：不提供问题/引用/回答正文预览，也不再双击打开 Obsidian；移除顶部冗余 header（保留下方主题名/`导入已有轮次`/`解除绑定`），主线节点同列自上而下竖排、追问向右侧展开（无方向切换按钮）；选中节点压缩为单行编辑（编号 pill + 唯一标题输入框 + `保存标题`），下方按钮改为 **“在 Obsidian 中打开”**，用于打开该节点当前实际的中央 Markdown 文件（中央 `archive_root` 可作为独立 Vault 在 Obsidian 打开，不迁回 FPKS，不谎称未注册路径可自动打开）；
+  - **原对话回跳**：双击节点触发回跳 AGY 原对话（单击仅选中并编辑标题），目标为复用 AGY 原生左侧时间线圆点机制定位到该节点对应的对话位置；明确**不修改 AGY 本体或 `sidecar_sdk`**（不重启宿主，早先修改 AGY 本体的补丁方案未获批准并已废弃）。Windows 下通过独立 UIA 辅助程序 `branchlearn-native.exe` 驱动原生时间线（正常双击无需把鼠标移入主窗口，定位期间保持目标窗口在前台；成功时最大化树变为左右分栏保留树页签并使原消息可见，正常鼠标移动不触发误取消，仅真实点击/滚轮/键盘/失焦时取消；切走前台不抢焦点，待同一原窗口返回前台后安全恢复原布局）；在 [Spec 06](spec/06-phase1-ui-and-navigation-revision.md) 基线 `d74ed81`（UI `a93007cf17fa9ba2`）、历史 `b1e0e9f78849c6e546dde15c79ba23dfd28f968e`（`5b31d3c`）与最终合入源 `ab63b70fda88bb6b6f5571e98141c1c315cff591`（仅共享 composer 发现对象并现场重读最终 draft 实时值）下，已完成 UI 紧凑化、`13/13` 节点逐个双击、四类真实干扰取消恢复、`externalPointerMoves=880` 正常纯鼠标移动闭环以及 `6.2` 原 `0x80040201` stale UIA 路径两次实机通过（跨会话与纯图片无文字问题按既有限制区分）；macOS / Linux 暂无该辅助程序，回退切换回原对话并明确提示精确轮次定位暂不可用；
+  - 面板内提供一键“开启并导入已有轮次”入口，无需手改 JSON 或输入任意目标目录，直接按全局中央 `archive_root` 的项目/会话子目录归档。
 
 ### 5.7 索引总览与多对话融合（P1 + P2）
-- **Phase 1**：每次落盘自动刷新 Obsidian 侧 `_index.md`（层级目录树 + 问题摘要 + Mermaid `flowchart TD` 图，树边实线、联合引用跨分支边虚线）；状态与节点同时记录 `conversation_id` 与 `parent_conversation_id`，支持多段关联 AGY 对话合入同一主题学习树。
+- **Phase 1**：每次落盘自动刷新归档目录内的 `_index.md`（层级目录树 + 问题摘要 + Mermaid `flowchart TD` 图，树边实线、联合引用跨分支边虚线）；状态与节点同时记录 `conversation_id` 与 `parent_conversation_id`，支持多段关联 AGY 对话合入同一主题学习树。
 - **Phase 2（反向闭环）**：在插件与 CLI 中支持从知识树任意节点一键派生干净的新 AGY 对话分支（通过 `ForkConversation` 或 `ConversationService/CreateConversation` 注入祖先链），自动回绑同一学习树。
 
-### 5.8 离线回放与诊断 CLI（P0）
-- `branchlearn import`：对任意历史 `transcript_full.jsonl` 一次性回放生成学习树（用于历史对话抢救与端到端回归测试）。
-- `branchlearn bind` / `sync` / `rebuild-index` / `doctor`：覆盖会话绑定、手动补同步、改名后重建索引、Hook 环境自检。
+### 5.8 离线回放、迁移与诊断 CLI（P0）
+- `branchlearn import`：对任意历史 `transcript_full.jsonl` 一次性回放生成学习树（用于历史对话抢救与端到端回归测试，默认或显式输出均受中央 `archive_root` 约束）。
+- `branchlearn bind` / `unbind` / `sync` / `rebuild-index` / `doctor` / `archive`：覆盖默认中央目录绑定（可选目标仍需位于 `archive_root` 下）、暂停与复用原中央标识解绑、手动补同步、改名后重建索引、中央根目录配置、旧绑定安全迁移（`archive migrate-plan` / `migrate-apply`，备份并保留原归档不自动删除）与环境自检。
 
 ---
 
@@ -166,7 +170,7 @@ Q5（联合引用 Answer 2 与 1.1.1）──▶ Answer 3      ──▶ 按 LCA
 
 1. **极致低延迟**：核心引擎与 Hook CLI 使用 **Rust** 编译为原生静态单文件二进制（`branchlearn.exe` / `branchlearn`），单轮 Hook 冷启动到落盘总耗时目标 **`< 15ms`**（零 GC、零 LLM 调用、零网络请求）。
 2. **强幂等与 Fail-Open**：重复触发 Hook 不重复建文件、不重复插链；任何异常仅写日志并静默返回 `{}`，绝不阻塞或打断 AGY 对话。
-3. **原子写入与同步盘友好**：采用临时文件 + 原子替换写入；遵循同步盘知识库约束，**绝不在同步盘知识库目录（`<vault_root>`）下安装 `node_modules` 或产生大体积构建缓存**。
+3. **原子写入与中央工作区外隔离**：采用临时文件 + 原子替换写入；自动归档统一存放于项目仓库与 FPKS 之外的中央 `archive_root`（Windows 默认 `D:/learn/Branchlearn`），**绝不在归档目录或同步盘下安装 `node_modules` 或产生大体积构建缓存**。
 4. **终端用户零依赖、傻瓜式分发**：对外通过 GitHub Actions 自动构建 Windows / macOS / Linux 静态单文件 Release + 一键安装命令（终端用户无需安装 Rust / Python / 任何运行库）；AGY 侧栏 UI 仅保留极薄一层原生 `sidecar_sdk` Node.js 壳子调用 `branchlearn` 二进制。
 
 ---
@@ -179,7 +183,7 @@ Q5（联合引用 Answer 2 与 1.1.1）──▶ Answer 3      ──▶ 按 LCA
   - 块级极简骨架匹配器 + 公式字节级无损校验 + 块尾统一外挂分支行（Tier 1）；
   - 统一 LCA 树/DAG 编号器 + 改名感知解析器 + `_index.md` 自动生成；
   - AGY `Stop` Hook 接入 + `branchlearn import` 离线回放工具 + 一键安装脚本；
-  - **AGY 侧栏唯一对话树插件**：复用原 `conversation-tree` 画布原地替换为纯 Quote Tree / DAG 视图（移除旧 Fork 副模式），支持热刷新、内联改名、一键绑定与双击跳转 Obsidian，最终只保留一个插件。
+  - **AGY 侧栏唯一对话树插件**：复用原 `conversation-tree` 画布原地替换为纯 Quote Tree / DAG 视图（移除旧 Fork 副模式、问题/回答预览、冗余顶部 header 与双击打开 Obsidian；主线竖排+追问横展、单行改名与“在 Obsidian 中打开”中央笔记），支持热刷新、一键以中央默认路径开启，以及双击回跳 AGY 原对话（Windows 通过独立 `branchlearn-native.exe` 实现，按 [Spec 06](spec/06-phase1-ui-and-navigation-revision.md) 完成 `13/13`、纯鼠标移动、stale UIA 最小修复及最终源 `ab63b70` 实时 draft 保护），最终只保留一个插件。
 - **Phase 2（双向对话树 & 公式内链增强）**：
   - `branchlearn fork <node_id>`：调用 AGY `ConversationService` 从树节点反向开启干净新对话；
   - `mathjax4-pagella` 配套 `\qlink{id}{expr}` 宏支持（Tier 3 可选锚点样式）；
@@ -190,5 +194,5 @@ Q5（联合引用 Answer 2 与 1.1.1）──▶ Answer 3      ──▶ 按 LCA
 ### Phase 1 验收标准
 1. **真实长对话回放**：用本机真实的群论学习对话 `transcript_full.jsonl` 执行 `branchlearn import`，全部 `@[Quote]` 节点准确挂载、手写图片完整入库、**零个 LaTeX 公式损坏**。
 2. **实时 Hook 静默运行**：连续 5 轮以上混合提问（无引用 / 单引用 / 联合引用 / 公式引用），AI 风格零变化、Hook 平均端到端耗时 **`< 15ms`**。
-3. **改名与幂等验证**：手动在 Obsidian 或 AGY 侧栏树中改名 `1.1.md` → `1.1 标题.md` 后继续追问，新节点正确挂接且双链全部可用；重复运行同步/Hook 零重复文件、零重复链接。
-4. **AGY 内置树状视图与唯一插件验证**：在 AGY 侧栏（Aux Pane）打开唯一的对话树插件，能实时看到随追问生长的树与联合引用虚线边，支持点击预览、内联改名与双击打开 Obsidian；且 `~/.gemini/config/plugins/` 下不存在重复的对话树插件。
+3. **改名与幂等验证**：手动在外部文件管理器或 AGY 侧栏树中改名 `1.1.md` → `1.1 标题.md` 后继续追问，新节点正确挂接且双链全部可用；重复运行同步/Hook 零重复文件、零重复链接。
+4. **AGY 内置树状视图、中央归档与唯一插件验证**：在 AGY 侧栏（Aux Pane）打开唯一的对话树插件，能实时看到主线竖排、追问横向展开（节点互不遮挡、连线不穿越节点文字且可辨识，允许联合引用线正常交叉）的树与虚线边，顶部去 header 且单行内联改名、默认中央 `archive_root` 开启、按钮 **“在 Obsidian 中打开”** 真实可见中央笔记、以及双击回跳 AGY 原对话；基线 `d74ed81`（UI `a93007cf17fa9ba2`）、`b1e0e9f78849c6e546dde15c79ba23dfd28f968e`（`5b31d3c`）与最终合入源 `ab63b70fda88bb6b6f5571e98141c1c315cff591`（仅共享 composer 发现对象并现场重读最终 draft 实时值）已通过 UI 修订、独立中央 Vault 真实打开、`13/13` 真实节点逐个双击、四类真实干扰取消恢复、正常纯鼠标移动闭合（`externalPointerMoves=880`）以及真实节点 `6.2` 原 `0x80040201` stale UIA 路径两次实机通过（跨会话、纯图片无文字提问、macOS/Linux 与原 Hook `< 15ms` / `Stop` 计时按已知限制保留），且 `~/.gemini/config/plugins/` 下不存在重复的对话树插件。
