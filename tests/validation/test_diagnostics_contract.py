@@ -85,6 +85,37 @@ class DiagnosticHttp(SidecarHttp):
         status, _, _ = self.request('/api/branch/diagnostics', method='GET')
         self.assertEqual(status, 405)
 
+    def test_navigation_pause_requires_bound_existing_source_and_auth(self):
+        payload = dict(conversationId=CID, action='navigation-pause', nodeId='1', durationMs=1000)
+        status, _, _ = self.request('/api/branch/diagnostics', payload, authorized=False)
+        self.assertEqual(status, 401)
+        status, _ = self.diagnostic('navigation-pause', nodeId='1', durationMs=1000)
+        self.assertEqual(status, 400, 'An unbound source cannot arm a native operation')
+        self.import_(turn(0, 'fixture', ROOT_TEXT))
+        status, _ = self.diagnostic('navigation-pause', nodeId='999', durationMs=1000)
+        self.assertEqual(status, 400)
+        status, result = self.diagnostic('navigation-pause', nodeId='1', durationMs=1000)
+        self.assertEqual(status, 200)
+        self.assertTrue(result['enabled'])
+        self.assertTrue(result['once'])
+        status, disabled = self.diagnostic('navigation-pause', durationMs=0)
+        self.assertEqual(status, 200)
+        self.assertFalse(disabled['enabled'])
+
+    def test_navigation_pause_invalid_duration_does_not_mutate_archive(self):
+        self.import_(turn(0, 'fixture', ROOT_TEXT))
+        before = {str(p.relative_to(self.out)): hashlib.sha256(p.read_bytes()).hexdigest()
+                  for p in self.out.rglob('*') if p.is_file()}
+        for duration in [-1, 10001, 0.5, '1000', None]:
+            with self.subTest(duration=duration):
+                status, _ = self.diagnostic('navigation-pause', nodeId='1', durationMs=duration)
+                self.assertEqual(status, 400)
+        status, _ = self.diagnostic('stop')
+        self.assertEqual(status, 200)
+        after = {str(p.relative_to(self.out)): hashlib.sha256(p.read_bytes()).hexdigest()
+                 for p in self.out.rglob('*') if p.is_file()}
+        self.assertEqual(after, before)
+
     def test_default_off_and_stop_remove_tree_observations(self):
         self.import_(turn(0, 'fixture', ROOT_TEXT))
         status, result = self.diagnostic('read')

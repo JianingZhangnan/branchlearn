@@ -49,8 +49,8 @@ AGY navigation. Actual central-vault registration and visible renamed-file conte
 are separate UI gates. Historical sampled navigation passes are superseded by the
 user's whole-tree failure and do not satisfy this matrix.
 
-The current suite discovers 160 Python tests plus 12 Rust tests (5 producer and 7 input policy). Hosted
-CI explicitly skips 20 installed-SDK tests (14 SidecarHttp + 6 DiagnosticHttp);
+The current suite discovers 168 Python tests plus 12 Rust tests (5 producer and 7 input policy). Hosted
+CI explicitly skips 22 installed-SDK tests (14 SidecarHttp + 8 DiagnosticHttp);
 those must run locally. Counts describe coverage, not a passing result: consult
 the exact-head run and private acceptance report for failures and real-app gates.
 Five synthetic offline-candidate tests check strict compression streams and
@@ -119,6 +119,10 @@ the actual AGY `plugin://` renderer executes its scripts or displays its control
 Hook stdout, collector fault isolation, authentication, default-off/expiry and
 stale/hidden/old-bundle rejection. Its synthetic HTTP frames certify diagnostic
 guards only. Actual renderer timing requires the real host and CUA evidence.
+Native navigation protocol fixtures also verify one-shot CID/node-scoped pause
+consumption, wrong-CID disarm isolation, inherited-environment override to zero,
+and bounded, immutable foreground-recovery deadlines. These synthetic streams do
+not establish real UI cancellation, restoration, or physical pointer movement.
 
 `measure_real_ui_refresh.py` operates on an explicitly configured real session,
 backs it up outside Git, and temporarily renames/restores one node through the

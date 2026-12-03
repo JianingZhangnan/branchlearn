@@ -11,7 +11,8 @@ const data = { conversationId: owner, nodeId: '3.1', requestId };
 const context = { sessionDir: '/invented/session', cwd: process.cwd() };
 const target = { sourceConversationId: destination, userStep: 101 };
 const children = [];
-const nav = new NativeNavigation({ binary: process.execPath, platform: 'win32', env: () => ({}),
+const nav = new NativeNavigation({ binary: process.execPath, platform: 'win32',
+  env: () => ({ BRANCHLEARN_NATIVE_DIAGNOSTIC_PAUSE_MS: '10000' }),
   spawnChild(binary, args, options) {
     const child = new EventEmitter();
     child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
@@ -87,6 +88,72 @@ if (scenario === 'reject_client_target') {
   await tick();const status=nav.status(data);
   assert.equal(status.phase,'verify-position');assert.equal(status.inputObservation.intervention,'mouse-wheel');
   assert.equal(status.inputObservation.pointerMoves,18);assert(status.error.includes('已取消'));close();
+} else if (scenario === 'pause_default_and_client_override') {
+  const starting = nav.begin({ ...data, diagnosticPauseMs: 10000, durationMs: 10000 }, context, target);
+  bound(); await starting;
+  assert.equal(children[0].options.env.BRANCHLEARN_NATIVE_DIAGNOSTIC_PAUSE_MS, '0');
+  assert.equal(nav.status(data).diagnosticPause, undefined);
+  receipt(); close();
+} else if (scenario === 'pause_scope_once_and_disarm') {
+  const arm = nav.configureDiagnosticPause({ ...data, durationMs: 9000 });
+  assert(arm.expiresEpochMs >= Date.now() + 59000);
+  nav.configureDiagnosticPause({ conversationId: 'unrelated', durationMs: 0 });
+  nav.clearDiagnosticPause('unrelated');
+  let starting = nav.begin({ ...data, nodeId: 'other' }, context, target);
+  bound(); await starting;
+  assert.equal(children[0].options.env.BRANCHLEARN_NATIVE_DIAGNOSTIC_PAUSE_MS, '0');
+  receipt(); close();
+  const next = { ...data, requestId: '2'.repeat(32) };
+  starting = nav.begin(next, context, target); bound({ requestId: next.requestId }); await starting;
+  assert.equal(children[1].options.env.BRANCHLEARN_NATIVE_DIAGNOSTIC_PAUSE_MS, '9000');
+  emit({ requestId: next.requestId, state: 'progress', phase: 'diagnostic-pause', durationMs: 9000,
+    untilEpochMs: Date.now() + 9000 });
+  assert.equal(nav.status(next).diagnosticPause.durationMs, 9000);
+  receipt({ requestId: next.requestId }); close();
+  const third = { ...data, requestId: '3'.repeat(32) };
+  starting = nav.begin(third, context, target); bound({ requestId: third.requestId }); await starting;
+  assert.equal(children[2].options.env.BRANCHLEARN_NATIVE_DIAGNOSTIC_PAUSE_MS, '0');
+  receipt({ requestId: third.requestId }); close();
+} else if (scenario === 'pause_expiry_stop_and_close') {
+  const now = Date.now;
+  nav.configureDiagnosticPause({ ...data, durationMs: 9000 });
+  Date.now = () => now() + 61000;
+  try {
+    const starting = nav.begin(data, context, target); bound(); await starting;
+    assert.equal(children[0].options.env.BRANCHLEARN_NATIVE_DIAGNOSTIC_PAUSE_MS, '0');
+    receipt(); close();
+  } finally { Date.now = now; }
+  nav.configureDiagnosticPause({ ...data, durationMs: 9000 });
+  nav.clearDiagnosticPause(owner); assert.equal(nav.diagnosticPause, null);
+  nav.configureDiagnosticPause({ ...data, durationMs: 9000 });
+  await nav.close(); assert.equal(nav.diagnosticPause, null);
+} else if (scenario === 'invalid_pause_configuration') {
+  for (const durationMs of [-1, 10001, 0.5, '1000', null, undefined]) {
+    assert.throws(() => nav.configureDiagnosticPause({ ...data, durationMs }), /Invalid/);
+  }
+  assert.equal(children.length, 0);
+} else if (scenario === 'unsolicited_pause_receipt') {
+  const starting = nav.begin(data, context, target); bound(); await starting;
+  emit({ state: 'progress', phase: 'diagnostic-pause', durationMs: 10000, untilEpochMs: Date.now() + 10000 });
+  assert.equal(nav.status(data).reason, 'helper-diagnostic-pause-invalid'); close();
+} else if (scenario === 'recovery_deadline') {
+  const starting = nav.begin(data, context, target); bound(); await starting;
+  const until = Date.now() + 60000;
+  emit({ state: 'progress', phase: 'restore-layout-await-foreground', restoreUntilEpochMs: until });
+  assert.equal(nav.status(data).restoreUntilEpochMs, until);
+  assert.equal(nav.status(data).state, 'bound');
+  nav.cancel(data); receipt();
+  assert.equal(nav.status(data).reason, 'helper-position-receipt-mismatch'); close();
+} else if (scenario.startsWith('invalid_recovery_')) {
+  const starting = nav.begin(data, context, target); bound(); await starting;
+  const until = Date.now() + 60000;
+  const invalid = scenario.slice('invalid_recovery_'.length);
+  if (invalid === 'extension')
+    emit({ state: 'progress', phase: 'restore-layout-await-foreground', restoreUntilEpochMs: until });
+  const value = { past: 0, future: Date.now() + 62000, type: String(until), extension: until + 1 }[invalid];
+  emit({ state: 'progress', phase: 'restore-layout-await-foreground', restoreUntilEpochMs: value });
+  assert.equal(nav.status(data).reason, 'helper-restoration-deadline-invalid');
+  assert.equal(children[0].stdin.writableEnded, true); close();
 } else if (scenario === 'close_prevents_new_work') {
   await nav.close(); await assert.rejects(nav.begin(data, context, target)); assert.equal(children.length, 0);
 } else throw new Error('unknown scenario');

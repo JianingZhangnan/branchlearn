@@ -49,3 +49,25 @@ class NativeNavigationContract(unittest.TestCase):
 
     def test_failed_input_kind_and_original_phase_survive_for_diagnosis(self):
         self.run_case('input_classification_diagnostic')
+
+    def test_diagnostic_pause_default_off_overrides_parent_and_client(self):
+        self.run_case('pause_default_and_client_override')
+
+    def test_diagnostic_pause_scope_consumption_and_wrong_cid_disarm(self):
+        self.run_case('pause_scope_once_and_disarm')
+
+    def test_diagnostic_pause_expiry_stop_and_close(self):
+        self.run_case('pause_expiry_stop_and_close')
+
+    def test_diagnostic_pause_rejects_invalid_configuration_and_unsolicited_progress(self):
+        for case in ['invalid_pause_configuration', 'unsolicited_pause_receipt']:
+            with self.subTest(case=case):
+                self.run_case(case)
+
+    def test_bounded_foreground_recovery_does_not_uncancel_navigation(self):
+        self.run_case('recovery_deadline')
+
+    def test_foreground_recovery_rejects_malformed_or_extended_deadline(self):
+        for suffix in ['past', 'future', 'type', 'extension']:
+            with self.subTest(suffix=suffix):
+                self.run_case('invalid_recovery_' + suffix)
