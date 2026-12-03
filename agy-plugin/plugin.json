@@ -2,6 +2,6 @@
   "name": "conversation-tree",
   "displayName": "对话树",
   "description": "BranchLearn 引用知识树与联合引用 DAG",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "logo": "assets/logo.svg"
 }

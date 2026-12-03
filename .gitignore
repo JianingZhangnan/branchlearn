@@ -1,3 +1,41 @@
+# Rust builds and release packaging
 /target/
+/package/
+/release/
+/branchlearn-*.zip
+/branchlearn-*.tar.gz
+/SHA256SUMS
+
+# Local acceptance runs, browser traces, and coordination
 /.coordination.md
 /.local-check/
+/.playwright-mcp/
+/validation-private/
+/test-results/
+/playwright-report/
+/coverage/
+/.coverage
+
+# Runtime caches and disposable scratch files
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+node_modules/
+*.log
+*.tmp
+*.temp
+*.bak
+*.orig
+*.rej
+*~
+
+# Local configuration and editor/OS metadata
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+Desktop.ini
+/.idea/
+/.vscode/
