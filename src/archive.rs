@@ -30,6 +30,8 @@ pub struct PlannedFile {
 pub struct MigrationSession {
     pub source: PathBuf,
     pub destination: PathBuf,
+    pub project_key: String,
+    pub project_identity: String,
     pub conversations: Vec<String>,
     pub files: Vec<PlannedFile>,
 }
@@ -163,11 +165,34 @@ pub fn plan(config_path: &Path, root: Option<&Path>) -> Result<MigrationPlan> {
             bail!("archive root and legacy source must not overlap");
         }
         let key = hash(source.to_string_lossy().as_bytes());
-        let destination = archive_root.join("migrated").join(format!("session-{key}"));
+        // Old state has no AGY project ID. Record the canonical legacy parent
+        // identity explicitly instead of inventing native project metadata.
+        let project = source.parent().context("legacy archive parent")?;
+        let project_identity = format!("legacy-source-parent:{}", project.display());
+        let project_hash = hash(project_identity.as_bytes());
+        let label: String = project
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .chars()
+            .filter(|c| c.is_alphanumeric() || *c == '-' || *c == '_')
+            .take(32)
+            .collect();
+        let project_key = format!(
+            "legacy-{}-{}",
+            if label.is_empty() { "project" } else { &label },
+            &project_hash[..16]
+        );
+        let destination = archive_root
+            .join("projects")
+            .join(&project_key)
+            .join(format!("session-{key}"));
         let files = inventory(&source)?;
         sessions.push(MigrationSession {
             source,
             destination,
+            project_key,
+            project_identity,
             conversations,
             files,
         });

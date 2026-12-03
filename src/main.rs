@@ -253,7 +253,11 @@ fn run(cli: Cli) -> Result<()> {
                 .conversation_bindings
                 .get(&conversation_id)
                 .is_some_and(|p| c.central_target(p).is_err());
-            let suggested = c.default_session(&conversation_id, &cwd, &workspace);
+            let suggested = c
+                .conversation_bindings
+                .get(&conversation_id)
+                .and_then(|value| c.central_target(value).ok())
+                .unwrap_or_else(|| c.default_session(&conversation_id, &cwd, &workspace));
             json!({"bound":target.is_some(),"sessionDir":target,"suggestedDir":suggested,"archiveRoot":c.archive_root_path(),"migrationRequired":migration_required,"disabled":c.disabled_conversations.contains(&conversation_id),"configPath":config_path})
         }
         Command::Archive { command } => match command {
