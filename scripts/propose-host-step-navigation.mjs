@@ -3,6 +3,7 @@
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { createHash } from "node:crypto";
+import { createHostStepBridge, navigateToStep } from "./host-step-bridge.mjs";
 
 const HOST = "110e74988a8684d678b77d2bdea5ac2c49da0759a1cf051761ad05000af613a6";
 const SDK = "93fb4816c9b37e4ebbac965090db32e096aea5b475031a40c03f012797e4e3fc";
@@ -28,45 +29,7 @@ function replaceOnce(source, from, to, label) {
 // Pending requests stay inside the host module, not window globals. Only the
 // existing source-window-validated sidecar dispatcher can create a request.
 const helper = `
-var BLNativeTimeline = (() => {
-  const pending = new Map(), navigators = new Map();
-  function reply(request, result) {
-    clearTimeout(request.timer);
-    if (pending.get(request.cid) === request) pending.delete(request.cid);
-    request.source?.postMessage({type:"navigate-conversation-step-result",payload:{requestId:request.id,conversationId:request.cid,startStepIndex:request.step,...result}},"*");
-  }
-  function dispatch(cid) {
-    const request = pending.get(cid), navigate = navigators.get(cid);
-    if (!request || !navigate || request.dispatched) return;
-    request.dispatched = true;
-    try { if (!navigate(request.step)) reply(request,{ok:false,error:"exact-turn-start-not-found"}); }
-    catch { reply(request,{ok:false,error:"native-navigation-failed"}); }
-  }
-  return {
-    request(source, payload, open) {
-      if (!payload || !/^[a-zA-Z0-9_-]{1,200}$/.test(payload.conversationId) ||
-          !/^[a-zA-Z0-9_-]{1,100}$/.test(payload.requestId) ||
-          !Number.isSafeInteger(payload.startStepIndex) || payload.startStepIndex < 0) return;
-      const cid=payload.conversationId, old=pending.get(cid);
-      if (old) reply(old,{ok:false,error:"superseded"});
-      if (pending.size >= 32) return;
-      const request={cid,id:payload.requestId,step:payload.startStepIndex,source,dispatched:false};
-      pending.set(cid,request);
-      request.timer=setTimeout(()=>reply(request,{ok:false,error:"native-navigation-timeout"}),5000);
-      // Reuse normal host conversation switching: no message submission,
-      // draft deletion, workspace mutation or fork action.
-      open(cid); dispatch(cid);
-    },
-    register(cid, navigate) {
-      navigators.set(cid,navigate); dispatch(cid);
-      return ()=>{if(navigators.get(cid)===navigate)navigators.delete(cid);};
-    },
-    complete(cid, step) {
-      const request=pending.get(cid);
-      if(request?.step===step)reply(request,{ok:true});
-    }
-  };
-})();
+var BLNativeTimeline = (${createHostStepBridge.toString()})(window);
 `;
 host = replaceOnce(
   host,
@@ -88,38 +51,48 @@ host = replaceOnce(
 );
 host = replaceOnce(
   host,
+  "navigateTo:l,children:m})=>{var n=nG()",
+  "navigateTo:l,children:m})=>{var BLPane=(0,F.useRef)({}),BLStore=Gl();var n=nG()",
+  "stable native navigator instance identity and existing native focus store",
+);
+host = replaceOnce(
+  host,
   "var N=(0,F.useCallback)((V,W,Z)=>{var Y=D();",
-  "var N=(0,F.useCallback)((V,W,Z)=>{var BLStep=W,Y=D();",
-  "preserve numeric step before native highlight code reuses W",
+  "var N=(0,F.useCallback)((V,W,Z,BLTicket)=>{if(BLTicket&&!BLNativeTimeline.valid(BLTicket))return;var BLStep=W,Y=D();",
+  "guard stale native completion before any viewport side effect",
 );
 host = replaceOnce(
   host,
   'up(`Turn ${V+1} of ${x.current.turns?.length}`,"polite")}},[k,D,x,I])',
-  'up(`Turn ${V+1} of ${x.current.turns?.length}`,"polite");BLNativeTimeline.complete(b,BLStep)}},[k,D,x,I,b])',
-  "acknowledge only after native timeline N found the element and scrolled/highlighted it",
+  'up(`Turn ${V+1} of ${x.current.turns?.length}`,"polite");BLNativeTimeline.complete(BLTicket,BLStep)}},[k,D,x,I])',
+  "receipt only after native scroll and native highlight initiation (not paint)",
+);
+host = replaceOnce(
+  host,
+  "var V=A.current;if(V){var W=l6(h,V.startStepIndex);W&&(C(),N(V.turnIndex,V.startStepIndex,W))}",
+  "var V=A.current;if(V){if(V.BLTicket&&!BLNativeTimeline.valid(V.BLTicket)){C();return}var W=l6(h,V.startStepIndex);W&&(C(),N(V.turnIndex,V.startStepIndex,W,V.BLTicket))}",
+  "native pending-page completion retains original request ticket",
+);
+host = replaceOnce(
+  host,
+  "R=(0,F.useCallback)(V=>{var W=x.current.turns?.[V]?.startStepIndex;",
+  "R=(0,F.useCallback)((V,BLTicket)=>{if(BLTicket){if(!BLNativeTimeline.valid(BLTicket))return!1}else BLNativeTimeline.interrupt(BLPane.current);var W=x.current.turns?.[V]?.startStepIndex;",
+  "native user timeline actions supersede a bridge request; stale bridge dispatch is inert",
+);
+host = replaceOnce(
+  host,
+  "aa&&l(W);N(V,W,Z);return!0}var Y={turnIndex:V,startStepIndex:W};",
+  "aa&&l(W);N(V,W,Z,BLTicket);return!0}var Y={turnIndex:V,startStepIndex:W,BLTicket};",
+  "carry request identity through immediate and native paged paths",
 );
 host = replaceOnce(
   host,
   "a=(0,F.useMemo)(()=>q&&c?{turns:c,total:r,activeIndex:w,jumpTo:R",
-  "(0,F.useLayoutEffect)(()=>q&&c?BLNativeTimeline.register(b,step=>{var index=c.findIndex(turn=>turn?.startStepIndex===step);return index>=0&&R(index)}):void 0,[b,q,c,R]);a=(0,F.useMemo)(()=>q&&c?{turns:c,total:r,activeIndex:w,jumpTo:R",
-  "exact original step to native turn index; R already invokes pager for deep history and N on load",
+  "var BLLatest=uk({turns:c,jump:R,viewport:D});(0,F.useLayoutEffect)(()=>q?BLNativeTimeline.register(BLPane.current,b,()=>{var vp=BLLatest.current.viewport(),state=BLStore.getState(),root=state.multiConvoLayout?.rootNode;return !!(state.conversation||root&&!(root.type===\"pane\"&&root.cascadeId===\"_new\"))&&h_a(state,b)&&!!vp?.isConnected&&vp.clientHeight>0},(step,ticket)=>{var current=BLLatest.current,index=current.turns?.findIndex(turn=>turn?.startStepIndex===step);return index>=0&&current.jump(index,ticket)}):void 0,[b,q,BLStore,BLLatest]);a=(0,F.useMemo)(()=>q&&c?{turns:c,total:r,activeIndex:w,jumpTo:R",
+  "unique focused visible native pane only; stable registration reads current callbacks",
 );
 const sdkMethod = `      navigateToStep(conversationId, startStepIndex) {
-        if (!/^[a-zA-Z0-9_-]{1,200}$/.test(conversationId) || !Number.isSafeInteger(startStepIndex) || startStepIndex < 0)
-          return Promise.reject(new Error('Invalid original conversation step'));
-        const requestId = Date.now().toString(36) + '_' + Math.random().toString(36).slice(2);
-        return new Promise((resolve, reject) => {
-          const finish = (error, result) => { clearTimeout(timer); window.removeEventListener('message', listener); error ? reject(error) : resolve(result); };
-          const listener = event => {
-            if (event.source !== window.parent || event.data?.type !== 'navigate-conversation-step-result') return;
-            const result=event.data.payload;
-            if (result?.requestId !== requestId || result.conversationId !== conversationId || result.startStepIndex !== startStepIndex) return;
-            finish(result.ok ? null : new Error(result.error || 'Native step navigation failed'), result);
-          };
-          const timer=setTimeout(()=>finish(new Error('Host has no responding step-navigation bridge')),5500);
-          window.addEventListener('message',listener);
-          window.parent.postMessage({type:'navigate-conversation-step',payload:{requestId,conversationId,startStepIndex}},'*');
-        });
+        return (${navigateToStep.toString()})(window, conversationId, startStepIndex);
       },
 `;
 sdk = replaceOnce(
@@ -141,6 +114,11 @@ mkdirSync(out, { recursive: true });
 writeFileSync(join(out, "main.proposal.js"), host);
 writeFileSync(join(out, "preload.proposal.js"), sdk);
 writeFileSync(join(out, "edits.json"), JSON.stringify(edits, null, 2));
+const integrationPlan = readFileSync(new URL("./host-step-integration-plan.json", import.meta.url));
+const plan = JSON.parse(integrationPlan);
+if (plan.baseline.frontendSha256 !== HOST || plan.baseline.sdkPreloadSha256 !== SDK)
+  throw new Error("Integration plan and proposal target differ");
+writeFileSync(join(out, "integration-plan.json"), integrationPlan);
 writeFileSync(
   join(out, "receipt.json"),
   JSON.stringify(
@@ -150,11 +128,14 @@ writeFileSync(
       sdkSha256: SDK,
       proposalHostSha256: hash(host),
       proposalSdkSha256: hash(sdk),
+      bridgeSourceSha256: hash(readFileSync(new URL("./host-step-bridge.mjs", import.meta.url))),
+      integrationPlanSha256: hash(integrationPlan),
       validationRequired: [
         "actual host packaging/signing/upstream integration",
         "same/cross-conversation drafts and context preservation",
         "deep-history paged target and native highlighted turn",
-        "timeout/cancel/source-window validation",
+        "timeout/supersede/source-window validation",
+        "actual host receipt is scroll/highlight initiation, not compositor paint",
         "multiple panes for same conversation",
       ],
       productCapabilityDelivered: false,
