@@ -15,7 +15,7 @@ python -m unittest discover -s tests/validation -p 'test_*.py' -v
 The concurrent producer API also has independent native error-boundary tests:
 
 ```text
-cargo test --locked --test producer_contract
+cargo test --locked --test producer_contract --test native_input_contract
 ```
 
 They verify reader errors/panics, simultaneous session-open failure, preservation
@@ -49,7 +49,7 @@ AGY navigation. Actual central-vault registration and visible renamed-file conte
 are separate UI gates. Historical sampled navigation passes are superseded by the
 user's whole-tree failure and do not satisfy this matrix.
 
-The current suite discovers 160 Python tests plus 5 Rust public-API tests. Hosted
+The current suite discovers 160 Python tests plus 12 Rust tests (5 producer and 7 input policy). Hosted
 CI explicitly skips 20 installed-SDK tests (14 SidecarHttp + 6 DiagnosticHttp);
 those must run locally. Counts describe coverage, not a passing result: consult
 the exact-head run and private acceptance report for failures and real-app gates.

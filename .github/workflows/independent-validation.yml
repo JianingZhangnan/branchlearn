@@ -26,6 +26,8 @@ jobs:
         run: cargo build --release --locked
       - name: Concurrent producer error boundaries
         run: cargo test --locked --test producer_contract
+      - name: Native input classification without desktop input
+        run: cargo test --locked --test native_input_contract
       - name: Run independent contracts
         shell: bash
         run: |
