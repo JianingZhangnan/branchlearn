@@ -174,7 +174,10 @@ fn run(cli: Cli) -> Result<()> {
             } else if c.conversation_bindings.contains_key(&conversation_id) {
                 c.central_target(&c.conversation_bindings[&conversation_id])?
             } else {
-                c.default_session(&conversation_id, &cwd, &[])
+                c.central_target(
+                    &c.default_session(&conversation_id, &cwd, &[])
+                        .to_string_lossy(),
+                )?
             };
             let source = source
                 .map(|p| config::lexical_path(&p))

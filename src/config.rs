@@ -76,9 +76,55 @@ pub fn lexical_path(path: &Path) -> PathBuf {
     }
     out
 }
-fn normalized(path: &Path) -> String {
-    let real = path.canonicalize().unwrap_or_else(|_| lexical_path(path));
-    let s = real
+fn physical_path(path: &Path) -> std::io::Result<PathBuf> {
+    let mut ancestor = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        env::current_dir()?.join(path)
+    };
+    if ancestor.components().any(|c| c == Component::ParentDir) {
+        let mut prefix = PathBuf::new();
+        for component in ancestor.components() {
+            if component == Component::ParentDir && !prefix.canonicalize()?.is_dir() {
+                return Err(std::io::Error::from(std::io::ErrorKind::NotADirectory));
+            }
+            prefix.push(component.as_os_str());
+        }
+    }
+    let mut suffix = Vec::new();
+    loop {
+        match ancestor.canonicalize() {
+            Ok(mut resolved) => {
+                if !suffix.is_empty() && !resolved.is_dir() {
+                    return Err(std::io::Error::from(std::io::ErrorKind::NotADirectory));
+                }
+                for part in suffix.iter().rev() {
+                    resolved.push(part);
+                }
+                return Ok(resolved);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                // A dangling alias is not an uncreated directory. Permission
+                // errors and unknown filesystem failures also fail closed.
+                match std::fs::symlink_metadata(&ancestor) {
+                    Ok(_) => return Err(error),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e),
+                }
+                let Some(Component::Normal(part)) = ancestor.components().next_back() else {
+                    // In particular, never collapse missing/../child into a
+                    // seemingly valid destination before filesystem resolution.
+                    return Err(error);
+                };
+                suffix.push(part.to_os_string());
+                ancestor.pop();
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+fn path_spelling(path: &Path) -> String {
+    let s = path
         .to_string_lossy()
         .replace('\\', "/")
         .trim_start_matches("//?/")
@@ -90,9 +136,14 @@ fn normalized(path: &Path) -> String {
         s
     }
 }
+fn normalized(path: &Path) -> std::io::Result<String> {
+    physical_path(path).map(|p| path_spelling(&p))
+}
 pub fn path_under(path: &Path, parent: &Path) -> bool {
-    let (p, b) = (normalized(path), normalized(parent));
-    p == b || p.starts_with(&(b + "/"))
+    match (normalized(path), normalized(parent)) {
+        (Ok(p), Ok(b)) => p == b || p.starts_with(&(b + "/")),
+        _ => false,
+    }
 }
 pub fn vault_for(session: &Path, configured: &str) -> PathBuf {
     let session = lexical_path(session);
@@ -188,20 +239,25 @@ impl Config {
     }
     pub fn central_target(&self, value: &str) -> Result<PathBuf> {
         let raw = expand_variables(value);
-        let p = if Path::new(&raw).is_absolute() {
-            lexical_path(Path::new(&raw))
+        let root = PathBuf::from(expand_variables(&self.archive_root));
+        let unresolved = if Path::new(&raw).is_absolute() {
+            PathBuf::from(raw)
         } else {
-            lexical_path(&self.archive_root_path().join(raw))
+            root.join(raw)
         };
-        if p == self.archive_root_path() || !path_under(&p, &self.archive_root_path()) {
+        let physical_root =
+            normalized(&root).context("resolve archive_root filesystem ancestors")?;
+        let physical_target =
+            normalized(&unresolved).context("resolve archive destination filesystem ancestors")?;
+        if physical_target == physical_root || !physical_target.starts_with(&(physical_root + "/"))
+        {
             bail!("archive destination must be below archive_root; migrate legacy bindings first");
         }
-        // Resolve the nearest existing ancestor too, so a junction cannot route
-        // an otherwise central-looking destination back into a project.
-        if let Some(parent) = p.ancestors().find(|a| a.exists()) {
-            if self.archive_root_path().exists() && !path_under(parent, &self.archive_root_path()) {
-                bail!("archive destination escapes archive_root through filesystem alias");
-            }
+        let p = lexical_path(&unresolved);
+        if unresolved.components().any(|c| c == Component::ParentDir)
+            && normalized(&p)? != physical_target
+        {
+            bail!("archive path traversal changes the physical destination");
         }
         Ok(p)
     }
@@ -224,7 +280,9 @@ impl Config {
             .filter(|c| c.is_alphanumeric() || *c == '-' || *c == '_')
             .take(40)
             .collect();
-        let key = format!("{:x}", Sha256::digest(normalized(&project).as_bytes()));
+        let identity =
+            normalized(&project).unwrap_or_else(|_| path_spelling(&lexical_path(&project)));
+        let key = format!("{:x}", Sha256::digest(identity.as_bytes()));
         let session = format!("{:x}", Sha256::digest(cid.as_bytes()));
         self.archive_root_path()
             .join("projects")
