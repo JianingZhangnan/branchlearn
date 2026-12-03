@@ -24,6 +24,8 @@
   let activeDiagnostic = null,
     treeNodes = [];
   let editingNode = "";
+  let navigationGeneration = 0,
+    navigationDestination = "";
   const paintDiagnostics = new window.BranchLearnPaintDiagnostics(
     (data) => api("diagnostics", data),
     () => activeDiagnostic,
@@ -82,24 +84,75 @@
   }
   async function openNode(id = selected) {
     if (!id) return;
+    const generation = ++navigationGeneration,
+      owner = current();
+    navigationDestination = "";
     try {
       const target = await api("sourceTarget", { nodeId: id });
+      if (generation !== navigationGeneration || current() !== owner) return;
+      if (
+        typeof target.sourceConversationId !== "string" ||
+        !/^[a-zA-Z0-9_-]{1,200}$/.test(target.sourceConversationId || "")
+      )
+        throw new Error("原消息来源尚未验证，无法定位。");
+      if (typeof window.sidecar?.ui?.navigateToStep === "function") {
+        if (
+          target.mappingVerified !== true ||
+          !Number.isSafeInteger(target.nativeTurnStartStepIndex) ||
+          target.nativeTurnStartStepIndex < 0
+        )
+          throw new Error("原消息来源尚未验证，无法定位。");
+        navigationDestination = target.sourceConversationId;
+        let timer;
+        const receipt = await Promise.race([
+          window.sidecar.ui.navigateToStep(
+            target.sourceConversationId,
+            target.nativeTurnStartStepIndex,
+          ),
+          new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error("原消息定位超时。")), 6000);
+          }),
+        ]).finally(() => clearTimeout(timer));
+        if (
+          generation !== navigationGeneration ||
+          ![owner, target.sourceConversationId].includes(current())
+        )
+          return;
+        if (
+          receipt?.ok !== true ||
+          receipt.receipt !== "native-scroll-highlight" ||
+          receipt.conversationId !== target.sourceConversationId ||
+          receipt.startStepIndex !== target.nativeTurnStartStepIndex ||
+          typeof receipt.requestId !== "string" ||
+          !/^[a-zA-Z0-9_-]{1,100}$/.test(receipt.requestId || "") ||
+          !Number.isSafeInteger(receipt.paneSequence) ||
+          receipt.paneSequence < 1
+        )
+          throw new Error("宿主未确认原消息滚动与高亮，定位未完成。");
+        $("error").hidden = true;
+        return receipt;
+      }
       if (!window.sidecar?.ui?.toggleConversation)
         throw new Error("当前 AGY 未提供原会话切换功能。");
-      // Verified installed bridge: conversation switching only. Do not invent
-      // a step parameter; installed host ignores it. Preserve the normal host
-      // conversation/draft lifecycle and do not create messages/workspaces.
+      // Shipped hosts lack the proposed step API. A normal conversation switch
+      // remains an explicit fallback and never counts as exact navigation.
+      navigationDestination = target.sourceConversationId;
       window.sidecar.ui.toggleConversation(target.sourceConversationId, {
         openSidePanel: false,
       });
-      if (!target.navigation.exactPosition)
-        error(
-          new Error(
-            "已请求打开 AGY 原会话。当前宿主尚未向插件开放原轮次定位，无法自动跳到该条消息。",
-          ),
-        );
+      error(
+        new Error(
+          "已请求打开 AGY 原会话。当前宿主尚未向插件开放原轮次定位，无法自动跳到该条消息。",
+        ),
+      );
     } catch (e) {
-      error(e);
+      if (
+        generation === navigationGeneration &&
+        [owner, navigationDestination].includes(current())
+      )
+        error(e);
+    } finally {
+      if (generation === navigationGeneration) navigationDestination = "";
     }
   }
   async function mutate(action, data) {
@@ -166,6 +219,7 @@
     try {
       const now = current();
       if (now !== conversation) {
+        if (now !== navigationDestination) ++navigationGeneration;
         conversation = now;
         revision = null;
         selected = "";

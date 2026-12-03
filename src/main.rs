@@ -315,7 +315,7 @@ fn run(cli: Cli) -> Result<()> {
             }
             json!({"sourceConversationId":node.conversation_id,"userStep":node.user_step,"assistantStep":node.assistant_step,
                 "nativeTurnStartStepIndex":node.user_step,"mappingVerified":true,
-                "navigation":{"conversationSwitch":true,"exactPosition":false,"reason":"installed-host-has-no-sidecar-step-navigation","bridge":"sidecar.ui.toggleConversation","options":{"openSidePanel":false}}})
+                "navigation":{"conversationSwitch":true,"exactPosition":false,"reason":"requires-renderer-step-capability-and-ack","stepBridge":"sidecar.ui.navigateToStep","receipt":"native-scroll-highlight","bridge":"sidecar.ui.toggleConversation","options":{"openSidePanel":false}}})
         }
     };
     if let Some(commit) = storage::take_diagnostic_commit() {

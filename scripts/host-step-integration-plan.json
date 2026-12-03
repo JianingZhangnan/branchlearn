@@ -24,6 +24,13 @@
       "exeSha256": "8e631bf61272f62311feae6e02bb4981e086b1186a460d05c9e11959090a5fe3",
       "frontendSha256": "1de3598e166228ceb8bd93c38342e646e82c93aab444ffe3030a384ac191ca3d",
       "proposalApplies": false
+    },
+    "sdkFileHashes": {
+      "esm_resolver.js": "0e1ff29f63e4521f90cd87c657b7411b31efa3201f5e5ed4ba7480f0072ef1e0",
+      "index.mjs": "bb1d69c7737e726533f124af13eb88694922c1c07a75ce6a378278af50dd972c",
+      "package.json": "1838d70086683c34671423724eb99508652776c0d38a38a149d3316d19de565c",
+      "preload.js": "93fb4816c9b37e4ebbac965090db32e096aea5b475031a40c03f012797e4e3fc",
+      "register_loader.js": "beb791fec75cb7490ea3e622a21191ef666f48d1a082332ea85a6f70043e2d0a"
     }
   },
   "packaging": {
@@ -81,7 +88,7 @@
   "futureControlledDeploymentSequence": [
     "QA coordinates an exclusive maintenance window with all host/CLI owners; preserves unsent drafts through normal host state handling; no forced kill or concurrent replacement.",
     "Re-read all baseline hashes and CL, including package and SDK. Refuse any unknown version. Record process/resource paths privately; this proposal cannot be reused for CLI1.5.22.",
-    "Review either a matching source-built host or this exact baseline workspace-only fixed-range candidate with complete PE/Go-integrity/ZIP/AST/semantic/rollback receipts. Neither path permits installed-file modification without separately authorized QA deployment. The private dry-run has no deploy switch.",
+    "Review a matching source-built host or this exact fixed-range candidate with PE/Go-integrity/ZIP/AST/semantic/rollback receipts. manage-host-candidate.py defaults to read-only dry-run; actual apply/rollback/recover require explicit action and full candidate SHA AFTER separate approval. No deployment action is authorized by the feature implementation request.",
     "Before any authorized replacement, back up the exact LS, complete sidecar_sdk directory and baseline manifest to a private existing-workspace directory. Hash-verify every backup and restoration target; retain original bytes. Back up/read-only hash Electron exe and app.asar as unchanged controls.",
     "With all affected owners stopped normally, stage the approved LS on the same volume, verify its hash, then replace only the known resource binary. Let supported SDK materialization run, or perform separately approved SDK deployment; verify the full SDK manifest and actual served /preload.js. Restart only the affected sidecar process normally to clear PRELOAD_JS cache.",
     "On controlled restart verify CL, served main.js and SDK hashes, renderer adoption, same/cross-conversation drafts/context, deep paged scroll/highlight receipt and focused-pane behavior. A static GET or controlled fixture alone does not establish adoption or actual draft preservation.",
@@ -98,7 +105,7 @@
     "actual renderer adopts exact bridge version",
     "deep history same/cross conversation native target position",
     "real draft/context preservation",
-    "multi-pane policy in actual layout"
+    "multi-pane policy in actual layout; installer/caller independent review and isolated fault regression"
   ],
   "offlineFixedRangeCandidate": {
     "builder": "scripts/build-host-fixed-range-candidate.py",
@@ -112,6 +119,28 @@
     "unrelatedEntryHashesUnchanged": 547,
     "goIntegrityMetadataAndProtectedRanges": "must be byte-identical, no checksum rewriting",
     "removedComments": "parser recognized; all line terminators retained; exact AST equality; removed license notices retained verbatim in private sidecar receipt",
-    "actualDeploymentAuthorized": false
+    "actualDeploymentAuthorized": false,
+    "sdkPreloadSha256": "a1db294f5bf312f74dfc27944f7a92a5c3431154ef4461064c492dde26f68489",
+    "frontendSha256": "07e0bce418a3437564be2af92c8e78a8bbe9da8eb46ca24b8876b20fa5a2a104"
+  },
+  "installerTool": {
+    "path": "scripts/manage-host-candidate.py",
+    "transactionEngine": "scripts/host_install_transaction.py",
+    "defaultAction": "dry-run",
+    "actions": [
+      "dry-run",
+      "apply",
+      "rollback",
+      "recover"
+    ],
+    "separateActualDeploymentApprovalRequired": true,
+    "actualApplyExecuted": false,
+    "confirmCandidateRequired": "Full pinned SHA for every mutating action",
+    "stateDirectory": "%USERPROFILE%/.branchlearn/host-adapter/110e7498",
+    "journal": "%USERPROFILE%/.branchlearn/host-adapter/110e7498/journal.json",
+    "backupFiles": 8,
+    "replacementTargets": 2,
+    "restartPolicy": "Tool never starts/stops any owner. Incomplete journal/unknown bytes/owners refuse restartAllowed. QA must maintain exclusive normal-shutdown window.",
+    "rollbackHistory": "Completed rollback is archived with all backups before a fresh approved apply; committed apply is idempotent."
   }
 }
