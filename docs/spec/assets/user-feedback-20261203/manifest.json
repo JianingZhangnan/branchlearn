@@ -1,0 +1,26 @@
+[
+  {
+    "file": "01-navigation-failure.png",
+    "bytes": 56764,
+    "width": 977,
+    "height": 496,
+    "sha256": "edc47fd72862f096ff02ca17285a6e2146b280b36022b7f73cae5cc2039a6169",
+    "source": "User-provided original attachment; bytes decoded without editing or re-encoding"
+  },
+  {
+    "file": "02-compact-title-and-obsidian.png",
+    "bytes": 831775,
+    "width": 2194,
+    "height": 1596,
+    "sha256": "55cf3047ddddb14b29b12ae54bc1f583fdb75ba2b89f69f2c9196e498037fce7",
+    "source": "User-provided original attachment; bytes decoded without editing or re-encoding"
+  },
+  {
+    "file": "03-remove-header.png",
+    "bytes": 87456,
+    "width": 1102,
+    "height": 658,
+    "sha256": "d9bcd47f817ddb24b1037975f3613c8c78ceee52954bbea61f62c1c35989a168",
+    "source": "User-provided original attachment; bytes decoded without editing or re-encoding"
+  }
+]

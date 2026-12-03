@@ -3,10 +3,10 @@
 **BranchLearn** 是一个面向 Antigravity（AGY）的引用驱动学习树归档工具。它通过 AGY `Stop` Hook 在后台静默读取对话记录，将线性聊天按 `@[Quote]` 引用位置自动整理为可自由改名、公式无损、支持联合引用（DAG）的 Markdown 笔记树，集中保存在项目与 FPKS 之外的中央归档目录，并在 AGY 侧栏提供唯一的交互式对话树视图。
 
 > **当前版本与状态说明**
-> - **适用版本**：`branchlearn 0.1.0`（Phase 1，核对基线对应 PR #3 head `7779b00511f90f9db93c3af09ef87d2577d404b4`、UI `192c6b40c5e3d2c9`；核对时间：`2026-12-03T10:09-05:00`）。
+> - **适用版本**：`branchlearn 0.1.0`（Phase 1，文档核对基线对应 PR #3 head `7779b00511f90f9db93c3af09ef87d2577d404b4`、UI `192c6b40c5e3d2c9` 与 [Spec 06](docs/spec/06-phase1-ui-and-navigation-revision.md) 修订规格；核对时间：`2026-12-03T10:28-05:00`）。
 > - **实测状态与能力边界**：
->   - **第 1 项 Windows 同会话原生时间线双击定位（已交付）**：完全不修改 AGY 本体或 `sidecar_sdk`（不重启宿主、不使用早先未获批准的宿主补丁方案），Windows 下通过独立辅助程序 `branchlearn-native.exe` 驱动原生时间线。在 `7779b00`（UI `192c6b40c5e3d2c9`）同一真实学习会话实测中，旧含图节点、中间引用交互图节点与最新节点均已从实际树双击成功（同 head 补验 `46/48`），最大化树双击成功后保持为左右分栏且原问题可见，重复定位与取消恢复均已实测；临时草稿恢复原空，AGY/SDK `8` 个文件及原 transcript、中央归档与 `bound_only` 配置哈希完整保持，诊断开关关闭。
->   - **第 1 项支持边界**：**跨会话跳转**目前仅通过受控合成验证（尚缺实际跨会话树实测）；**纯图片无文字提问**缺少独立位置证明、暂不支持精确定位；**macOS / Linux** 无该辅助程序，仅切换回原对话并提示“已打开原会话，当前设备暂时无法定位到这条消息。”
+>   - **第 1 项与侧栏 UI 修订状态（未完成 / 待按 Spec 06 实现与全量复验）**：完全不修改 AGY 本体或 `sidecar_sdk`（不重启宿主、不使用早先未获批准的宿主补丁方案），Windows 下通过独立辅助程序 `branchlearn-native.exe` 驱动原生时间线。此前 `7779b00`（UI `192c6b40c5e3d2c9`）仅在少数抽样节点通过自动化测试；用户在 `2026-12-03` 实机使用中亲自反馈**全树所有节点双击均失败**并报错“未能定位到原消息，请保持 AGY 窗口在前台后重试。”（节点 `4` 与 `3.1` 失败原图已纳入 [Spec 06](docs/spec/06-phase1-ui-and-navigation-revision.md)）。因此**当前 AGY 原对话定位整体按未完成记录**，须依据真实 `job` / `phase` 排查根因并完成 [Spec 06](docs/spec/06-phase1-ui-and-navigation-revision.md) 的 UI 修订（顶部去 header、主线竖排+追问横展、单行标题改名、底栏“在 Obsidian 中打开”中央笔记、移动鼠标耐受与真实操作取消恢复）后，对**当前全部 13 个节点逐一真实树双击复验**。
+>   - **第 1 项既有限制边界**：**跨会话跳转**目前仅受控合成验证（未实机覆盖）；**纯图片无文字提问**缺少独立位置证明、暂不支持精确定位；**macOS / Linux** 无该辅助程序，仅切换回原对话并提示“已打开原会话，当前设备暂时无法定位到这条消息。”
 >   - **第 2/3 项实际验收与此前基准**：P1 合法 `archive_root` 目录别名已于 `036ea07` 修复；此前 `a8fa2de` / `8e4a594` 独立测试 `126` 项 Python + `5` 项 Rust 全过、三平台独立 CI（`47090997320`）全绿。第 2/3 项（移除正文预览、中央归档迁移 `13` 节点哈希核验通过并保留 `bound_only`、`17` 个旧文件完整可逆转存至私有备份且 FPKS 旧 `_BranchLearn` 根已不存在、普通笔记保留）已实际通过；历史已采用无预览界面 `fbf62eebaa08c733` 的实际刷新保守上界为 `106.621ms`（`< 500ms`，新 `192c6b40c5e3d2c9` UI bundle 未重测刷新延迟）。
 >   - **Hook 性能限制、CI 与发布边界**：`< 15ms` 门禁继续保留（不放宽要求）——历史 `8c12cca` 在完整持久化落盘下 30 次均值 `C/C: 17.404ms`、`C 源 / D 输出: 15.747ms`（此前 `bdae835` 为 `16.25ms` / `15.47ms`）均未达标，且原 `5` 轮真实 `Stop` 计时缺证；`7779b00511f90f9db93c3af09ef87d2577d404b4` 三平台源码 CI（`47132168908` / `47132149509` 两组 Windows/Ubuntu/macOS 检查）已全绿通过（核对时间 `2026-12-03T10:09-05:00`）；仓库尚未发布正式 GitHub Release，**不宣称全部 Phase 1 已通过或整体发布**；请从源码构建安装。Phase 2/3 能力（如 `branchlearn fork`、`\qlink`、Obsidian ACP）不属于当前版本范围。
 
@@ -27,7 +27,7 @@
   - 匹配时仅在内存副本做字符归一化，绝不改写原公式源码；分支双链统一外挂在命中块正下方（`> ↳ [[...|id]]`），写盘前校验数学定界符切片字节零变化。
   - 对话上传的图片/手写稿自动按 SHA-256 去重拷贝至 `<session_dir>/assets/`，以 `![[assets/...]]` 嵌入问题区。
 - **精简侧栏、改名不断链 & 解绑保留身份**：
-  - AGY 侧栏聚焦树图览、内联改名（将 `1.1.md` 改为 `1.1 标题.md`，按 `node_id` 与 Frontmatter 兜底识别同步双链）与切换回 AGY 原对话；已移除正文预览与双击打开 Obsidian。
+  - AGY 侧栏移除冗余顶部 header 与正文预览，按“主线根节点竖排、追问横向展开”展示树/DAG；支持单行内联改名（将 `1.1.md` 改为 `1.1 标题.md`，按 `node_id` 与 Frontmatter 兜底识别同步双链）、点击 **“在 Obsidian 中打开”** 打开中央归档 Markdown 文件，以及双击树节点跳回 AGY 原对话（Spec 06 修订待完成）。
   - `unbind` 会将对话记入 `disabled_conversations` 暂停自动捕获，同时**保留中央目录映射与全部笔记/图片**；再次 `bind` 时自动恢复并复用同一中央归档目录。
 
 ---
@@ -68,7 +68,7 @@ branchlearn doctor
 ```
 
 > 说明：仓库内已提供 `scripts/install.ps1` 与 `scripts/install.sh` 供未来发布 GitHub Release 后一键安装使用；在 Release 正式发布前，请使用上述源码构建流程。
-> 若为覆盖升级安装：新版侧栏使用内容版本路径，升级前已打开的旧页签可能显示 `UI view does not exist`，请关闭旧页签后从插件菜单重开；如需重启 Sidecar，可在 AGY 的 **Customizations** → 插件 **More actions** 中执行 **Disable** 再 **Enable**（不会删除插件或笔记），并核对侧栏顶部 `UI <8位哈希>` 与 `branchlearn doctor` 的 `installedUiVersion` 一致（详见 [docs/usage.md](docs/usage.md)）。
+> 若为覆盖升级安装：新版侧栏使用内容版本路径，升级前已打开的旧页签可能显示 `UI view does not exist`，请关闭旧页签后从插件菜单重开；如需重启 Sidecar，可在 AGY 的 **Customizations** → 插件 **More actions** 中执行 **Disable** 再 **Enable**（不会删除插件或笔记），并执行 `branchlearn doctor` 核对 `installedUiVersion` 与 `versionedAssets: true`（详见 [docs/usage.md](docs/usage.md)）。
 
 ### 2. 检查或配置中央归档根（`archive_root`）
 
@@ -104,7 +104,7 @@ branchlearn archive configure /path/to/central-archive
 
 1. 在 AGY 中正常聊天提问；需要从某条历史回答继续下钻时，选中对应内容生成 `@[Quote]` 后提问。
 2. 每轮完整回答结束后，`Stop` Hook 自动将节点写入中央归档目录并更新 `_index.md`。
-3. 在 AGY 侧栏“对话树”视图**单击**节点仅选中并编辑标题（不触发跳转）；**双击**节点或点击 **“↗ 打开 AGY 原会话”** 按钮时，Windows 下会调用独立辅助程序 `branchlearn-native.exe` 定位 AGY 原生时间线（需保持目标窗口在前台；成功时保持或切换为左右分栏保留树页签并使原消息可见，失败或取消时尝试恢复原布局），macOS / Linux 则仅切换回原对话并提示精确定位暂不可用。
+3. 在 AGY 侧栏“对话树”视图中，**单击**节点在单行紧凑编辑区查看/修改标题（不触发跳转，无正文预览）；点击底部的 **“在 Obsidian 中打开”** 按钮可直接打开该节点当前实际的中央 Markdown 文件（需已在 Obsidian 将中央 `archive_root` 作为独立 Vault 打开）；**双击**节点则调用独立 `branchlearn-native.exe` 定位 AGY 原对话（Windows 需保持目标窗口在前台，正常移动鼠标不取消定位，当前待 Spec 06 修复并全量验收；macOS / Linux 仅切换回原对话）。
 
 ---
 

@@ -1,7 +1,7 @@
 # Spec 05 — AGY 侧栏树状视图插件规范（Aux Pane Sidecar UI）
 
 - **定位**：在 Antigravity（AGY 2.0）侧栏（Aux Pane）中实时展示交互式“引用知识树（Quote Tree / DAG）”的**唯一** UI 插件规范。
-- **复用基础**：复用原有 `~/.gemini/config/plugins/conversation-tree` 的 `sidecar_sdk` 外壳与零依赖原生 JS/SVG 画布组件（`layout.js` / `graph.js`），**完全移除旧插件的 `ForkConversation` 会话分叉副模式及相关 RPC 逻辑**，同时移除节点正文预览与双击打开 Obsidian，聚焦轻量化树览、标题改名与原对话回跳。
+- **复用基础**：复用原有 `~/.gemini/config/plugins/conversation-tree` 的 `sidecar_sdk` 外壳与零依赖原生 JS/SVG 画布组件（`layout.js` / `graph.js`），**完全移除旧插件的 `ForkConversation` 会话分叉副模式及相关 RPC 逻辑**，同时移除节点正文预览与双击打开 Obsidian（双击改为定位 AGY 原对话，底部改为显式按钮“在 Obsidian 中打开”该节点中央 Markdown 文件），聚焦轻量化树览、单行改名与原对话回跳。最新 UI 紧凑化与定位修复要求详见 [06-phase1-ui-and-navigation-revision.md](./06-phase1-ui-and-navigation-revision.md)。
 - **源码归属**：统一纳入仓库内 `agy-plugin/` 目录进行版本管理，通过 `branchlearn install` 原地替换部署至 `~/.gemini/config/plugins/`。
 
 ---
@@ -67,12 +67,13 @@
 | `/api/branch/rename` | `{ conversationId, nodeId, title }` | 调用 `branchlearn rename`，校验标题合法性（禁止非法字符），原子重命名并同步邻接双链与 `_index.md` |
 | `/api/branch/bind` | `{ conversationId, importExisting? }` | 不接受任意 `targetDir` 参数；使用 `resolve` 计算的中央目录调用 `branchlearn bind`（若 `migrationRequired` 则拒绝并提示先完成迁移）；默认 `importExisting: true` |
 | `/api/branch/unbind` | `{ conversationId }` | 调用 `branchlearn unbind` 暂停当前会话自动捕获，同时保留中央绑定身份与已有笔记 |
+| `/api/branch/open` | `{ conversationId, nodeId }` | 由服务端按 `conversationId` + `nodeId` 解析当前中央目录中该节点的实际 Markdown 路径（改名后取最新文件名，不接受前端传入任意路径），对 UTF-8、空格、`%` 等字符正确编码后通过 Obsidian 打开；仅注册包含中央 `archive_root` 的独立 Vault 时可直接渲染目标笔记，否则返回提示指引在 Obsidian 打开中央根为独立 Vault |
 | `/api/branch/sourceTarget` | `{ conversationId, nodeId }` | 调用 `branchlearn source-target <session_dir> <nodeId>`，校验 `NodeMeta` 与完整记录一致，返回 `{ sourceConversationId, userStep, assistantStep, nativeTurnStartStepIndex, mappingVerified, timelineMappings, navigation }`（其中 `navigation.nativeHelperAvailable` 指示当前平台/环境 `branchlearn-native.exe` 是否可用） |
 | `/api/branch/sourceNavigate` | `{ conversationId, nodeId, requestId }` | 启动独立 Windows UIA 辅助进程 `branchlearn-native.exe run`（由服务端私有重解析源目录与记录，不接受客户端传入窗口句柄或序号），返回 `{ state: "bound", requestId, sourceConversationId }` |
 | `/api/branch/navigationStatus` | `{ conversationId, requestId }` | 轮询当前原生定位任务状态与回执（完成时校验 `receipt === "native-uia-source-visible"` 与 `layoutRestored === true`） |
 | `/api/branch/navigationCancel` | `{ conversationId, requestId }` | 协作式取消正在进行的定位任务，等待子进程恢复右侧面板布局 |
 
-> 说明：旧版 `/api/branch/node`（正文预览）与 `/api/branch/open`（Obsidian / 资源管理器打开）已移除。另仅供开发/QA 自动化测试使用的 `/api/branch/diagnostics` 默认关闭，不属于常规产品界面能力。
+> 说明：旧版 `/api/branch/node`（正文预览）继续保持移除；`/api/branch/open` 仅作用于受服务端解析的已绑定中央节点 `.md` 文件（不支持任意未绑定/外部路径）。另仅供开发/QA 自动化测试使用的 `/api/branch/diagnostics` 默认关闭，不属于常规产品界面能力。
 
 ---
 
@@ -81,10 +82,13 @@
 复用原插件零依赖 SVG + CSS Transform 交互画布（平移、滚轮缩放、键盘方向键、`⊡` 适配整树、`◎` 定位最新节点、`⛶` 全屏树视图），定向扩展以下能力：
 
 ### 4.1 树布局 + DAG 联合引用虚线边
-- **节点排布**：按 `mount_parent` 计算确定性自顶向下树坐标（无交叉、每棵子树独占水平跨度）；根级节点（`1`, `2`, `3`…）按数值序排列。
+- **节点排布**：按 Spec 06 修订为“**主线同一列竖排 + 追问 branches 向右侧展开**”的确定性坐标：
+  - 顶层根节点（`1`, `2`, `3`…）按数值序在**左侧同一主列从上到下**依次排列，禁止继续沿 X 轴水平排成一排；
+  - 追问子分支（`mount_parent` 子节点）向**右侧横向展开**，各子树独占垂直跨度确保父子/兄弟节点、实线树边与联合引用虚线边均不重叠；
+  - 所有卡片保持水平正向文字；不添加横/竖排方向切换按钮；既有平移、滚轮缩放、方向键、`⊡`/`◎`/`⛶` 均保持可用。
 - **两类连线**：
   1. **树归属边（`edge.kind === "tree"`）**：`mount_parent → node`，实线三次贝塞尔曲线；
-  2. **联合引用跨分支边（`edge.kind === "merge"`）**：对 `parent_ids` 中每个 `p !== mount_parent`，绘制**虚线三次贝塞尔曲线（`stroke-dasharray: 5 4`）**并附轻量标签 `联合引用`；悬停或选中汇合节点时高亮全部来源父节点与入边。
+  2. **联合引用跨分支边（`edge.kind === "merge"`）**：对 `parent_ids` 中每个 `p !== mount_parent`，绘制**虚线三次贝塞尔曲线（`stroke-dasharray: 5 4`）**并附轻量标签 `联合引用`；悬停或选中汇合节点时高亮全部来源父节点与入边，且**不改变**树归属。
 
 ### 4.2 节点卡片信息密度
 每个节点卡片展示：
@@ -93,13 +97,16 @@
 - 中部标题：优先显示用户改名后的标题（如 `中心扩张为什么必要`），未改名时显示 `question_summary`；
 - 底部元信息：`N 个追问分支` / `引用自 1.1` / 匹配置信度轻提示（仅 `fallback` 时提示 `⚠ 兜底挂载`）。
 
-### 4.3 交互、原对话回跳与热刷新
-- **单击节点**：下方精简区仅展示节点编号、当前标题、标题编辑框（`保存标题`）与 `↗ 打开 AGY 原会话` 按钮，**不触发定位跳转**；**不展示问题/引用/回答正文预览**。
-- **双击节点或点击 `↗ 打开 AGY 原会话`（发起定位）**：
-  - **目标交互**：跳回 AGY 原对话对应位置（复用 AGY 原生左侧时间线圆点定位机制），且**不修改 AGY 本体或 `sidecar_sdk`**（不重启宿主，早先宿主静态补丁方案未获批准并已被本方案替代）。
-  - **Windows 原生 UIA 导航（`nativeHelperAvailable === true`）**：前端调用 `/api/branch/sourceNavigate` 启动 `branchlearn-native.exe`（跨会话时经 `toggleConversation(targetCid, { openSidePanel: true })` 切至源会话），随后轮询 `/api/branch/navigationStatus` 等待 `native-uia-source-visible`、`layoutRestored === true` 与 `layout === "split"` 回执。定位期间需**保持目标 AGY 窗口在前台**（前台丢失或用户操作即安全取消，不修改草稿/输入框或左侧栏）；
-    - **布局规则**：成功后若原本为最大化树视图则保留为左右分栏（保留“对话树”页签并校验原提问消息可见），普通分栏保持分栏；仅在失败或取消时尝试恢复原有右侧面板布局（如原最大化状态）。
-    - **位置核对与边界**：在没有收到原生实时位置通知时，禁止仅凭当前 ordinal 判定成功，分两条路径校验：对于**完整原提问在完整 transcript 中唯一的长问题**，须同时核对真实完整用户正文可见与精确目标 `Turn` 当前选中状态；对于**短追问或重复问题**，仍须同时核对精确完整用户提问气泡、消息处于原生视口起始位置以及目标 `Turn` 当前选中状态。无文字的纯图片问题目前缺少独立位置证明，暂不支持精确定位；Windows 同会话真实树双击已在 `7779b00`（UI `192c6b40c5e3d2c9`）验收交付，跨会话尚仅受控验证。
+### 4.3 顶部紧凑化、交互、Obsidian 打开与原对话回跳
+- **顶部去 Header（对应 Spec 06 §3.5）**：删除整块顶部 header（`BRANCHLEARN` / `UI <8位哈希>`、`对话树` `<h1>`、`N 个节点` pill、`已绑定 · 自动同步当前对话` 状态行），不留空白高度，也不新增替代标题栏或状态面板；直接保留紧邻其下的既有会话操作行（主题名称、`导入已有轮次`、`解除绑定`），并确保删除 `<h1>` 后渲染、无障碍标签、`doctor` 与原生 UIA 绑定零崩溃。
+- **单击节点**：下方压缩为**单行紧凑标题栏**（节点编号 pill + 唯一标题输入框 + `保存标题` 按钮，移除上方重复只读标题行）与底部 **`在 Obsidian 中打开`** 按钮，**不触发 AGY 跳转**，也**不展示正文预览**；侧栏不再放置“打开 AGY 原会话”按钮。
+- **点击 `在 Obsidian 中打开`**：调用 `/api/branch/open` 在 Obsidian 中打开该节点**当前实际**的中央归档 `.md` 文件（改名后同步取最新文件名；正确编码 UTF-8/空格/`%`）。双击节点不改回 Obsidian。因当前本机 Obsidian 已注册 Vault 不含中央目录，可将 `archive_root`（Windows 默认 `D:/learn/Branchlearn`）按正常流程作为独立 Vault 打开/注册，禁止把归档移回 FPKS 或谎称任意未注册路径可自动直接打开。
+- **双击节点（发起 AGY 原消息定位）**：
+  - **目标交互**：跳回 AGY 原对话对应位置（复用 AGY 原生左侧时间线机制），且**不修改 AGY 本体或 `sidecar_sdk`**（不重启宿主，早先宿主静态补丁方案未获批准并已被替代）。
+  - **当前状态（未完成，待修订后全量复验）**：用户 `2026-12-03` 实机使用 `7779b00` 时所有节点双击均失败报错“未能定位到原消息，请保持 AGY 窗口在前台后重试。”；旧有限脚本样本通过不构成交付证据，整体导航当前记为**未完成 / 待按真实 `job`/`phase` 诊断并完成全 13 节点逐一实机复验**（详见 Spec 06）。
+  - **Windows 原生 UIA 导航（`nativeHelperAvailable === true`）**：前端调用 `/api/branch/sourceNavigate` 启动 `branchlearn-native.exe`（跨会话时切至源会话），随后轮询 `/api/branch/navigationStatus` 等待 `native-uia-source-visible`、`layoutRestored === true` 与 `layout === "split"` 回执。**取消边界**：正常鼠标指针移动（hover）**不得取消**进行中的定位任务；仅真实点击、滚轮、键盘按键或 AGY 窗口失焦时安全取消并恢复布局，全过程保留草稿与用户改名数据。
+    - **布局规则**：成功后若原本为最大化树视图则保留为左右分栏（保留“对话树”页签并校验原提问消息可见），普通分栏保持分栏；仅在失败或取消时尝试恢复原有右侧面板布局。
+    - **位置核对与边界**：在没有收到原生实时位置通知时，禁止仅凭当前 ordinal 判定成功，需按唯一完整长提问与短/重复提问分别做真实可见与 `Turn` 选中校验。无文字的纯图片问题缺少独立位置证明，跨会话跳转如未实机覆盖则仍标为受控验证。
   - **macOS / Linux 及无 helper 回退**：非 Windows 平台无 `branchlearn-native` UIA 辅助程序（`nativeHelperAvailable === false`）；若运行宿主未提供 `sidecar.ui.navigateToStep`，前端仅调用 `window.sidecar.ui.toggleConversation(sourceConversationId, { openSidePanel: false })` 切换回原对话，并显式提示“已打开原会话，当前设备暂时无法定位到这条消息。”
 - **自动热刷新**：Sidecar 后端基于 `fs.watch`（防抖 150ms）维护递增 `revision` 号；前端轻量轮询 `revision`，当 `Stop` Hook 写完新节点或外部改名文件时，AGY 侧栏树在 **`< 500ms`** 内自动刷新。
 - **未绑定 / 迁移提示引导**：
