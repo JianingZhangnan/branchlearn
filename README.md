@@ -94,10 +94,14 @@ branchlearn doctor
 
 全局配置位于 `~/.branchlearn/config.json`（Windows 为 `%USERPROFILE%\.branchlearn\config.json`，也可通过 `BRANCHLEARN_CONFIG` 覆盖；**不再读取工作区 `.branchlearn.json`**）：
 
-- **Windows 默认中央根**：`D:/learn/Branchlearn`
-- **macOS / Linux 默认中央根**：`~/.branchlearn/archive`（`<BRANCHLEARN_HOME>/archive`）
+- **当前 `v1.0.0` 默认中央根**：Windows 默认 `D:/learn/Branchlearn`；macOS / Linux 默认 `~/.branchlearn/archive`（`<BRANCHLEARN_HOME>/archive`）。
+- **侧栏“设置”入口（1.1 即将发布）**：
+  - 在已绑定会话操作行与未绑定空视图均提供紧凑的 **“设置”** 按钮（打开精简对话框，不新增常驻面板、不恢复大 Header），显示当前全局归档目录，支持手动输入绝对路径（Windows 额外提供原生 **“浏览…”** 文件夹选择；macOS / Linux 使用手动输入）。
+  - 所选文件夹直接作为全局 `archive_root`（目录名任意，不强制追加 `_BranchLearn`）；点击 **“取消”** 不改动任何配置。
+  - 若已有旧归档会话，保存前会先预览待迁移会话数、笔记数与文件数，点击 **“迁移并保存”** 后完整备份并保留旧原目录不删除，最后切换 `config.json`；空环境直接 **“保存”**。已有显式 `archive_root` 原样保留，无可用 `D:` 盘的 Windows 新环境将自动回退 `%USERPROFILE%\Branchlearn`。
+  - 更换为新目录后，在 Obsidian 通过常规“打开本地仓库”将新目录打开为独立 Vault 即可，不影响原有其它 Vault。
 
-如需在全新环境自定义中央根，可执行：
+如需在 `v1.0.0` 或全新环境通过命令行自定义或迁移中央根，可执行：
 
 ```bash
 branchlearn archive configure /path/to/central-archive

@@ -151,7 +151,7 @@ cargo build --release --locked
 ```
 
 关键字段说明：
-- `archive_root`：**必须为非空绝对路径**。Windows 默认 `"D:/learn/Branchlearn"`，macOS / Linux 默认 `<BRANCHLEARN_HOME>/archive`（`~/.branchlearn/archive`）；支持 `~`、`${VAR}`、`%VAR%`、`$VAR` 展开。所有新绑定、自动激活与导入均强制校验目标目录必须位于 `archive_root` 之下（含现有祖先目录符号链接/junction 检查）。
+- `archive_root`：**必须为非空绝对路径**。当前 `v1.0.0` 下 Windows 默认 `"D:/learn/Branchlearn"`，macOS / Linux 默认 `<BRANCHLEARN_HOME>/archive`（`~/.branchlearn/archive`）；在 **1.1 即将发布**的新默认规则中，已有显式配置保持不变，无可用 `D:` 盘的 Windows 全新环境会自动回退至 `%USERPROFILE%\Branchlearn`（不可写时兜底 `<BRANCHLEARN_HOME>\archive`）。路径支持 `~`、`${VAR}`、`%VAR%`、`$VAR` 展开；所有新绑定、自动激活与导入均强制校验目标目录必须位于 `archive_root` 之下（含现有祖先目录符号链接/junction 检查）。
 - `disabled_conversations`：记录通过 `unbind` 暂停自动捕获的会话 ID；原中央绑定路径保留在 `conversation_bindings` 中，以便重新开启时复用同一目录。
 - `conversation_bindings`：由 `bind`、自动激活或迁移命令维护，写入中央会话目录。如配置文件中存在旧版 `vault_root` / `default_subdir` 字段，仅在迁移规划时用于解析旧归档源路径，不会再被当作自动归档目标。
 - `multi_quote_policy`：多引用联合落点策略，可选 `"lca"`（默认）、`"first_quote"`、`"last_quote"`。
@@ -255,6 +255,19 @@ BranchLearn 根据用户提问中的 `@[Quote]` 文本块自动构建树状/DAG 
 - `unbind` 会将 `conversation_id` 加入 `disabled_conversations`，立即停止后续自动捕获（即使配置了 `workspace_allowlist` 也会因在禁用列表中而停止写入）；
 - 同时会在 `conversation_bindings` 中**保留该会话原有的中央目录映射**，学习目录内的全部 `.md` 笔记、`assets/` 图片、`_index.md` 与 `.branchlearn/state.json` 全部完整保留；
 - 日后再次点击侧栏“开启并导入已有轮次”或执行 `branchlearn bind <conversation_id>` 时，会清除禁用标记并**自动回到同一中央归档目录**继续追加。
+
+### 4.4 在侧栏设置全局归档位置（1.1 即将发布）
+
+- **入口位置**：在已绑定会话行右侧与未绑定空视图均提供小型 **“设置”** 按钮（不新增常驻面板，也不恢复顶部大 Header），用于打开紧凑的 **“归档位置”** 设置对话框。
+- **目录选择与规则**：
+  - 对话框展示当前（或默认）全局 `archive_root`，支持手动编辑或粘贴绝对路径；Windows 额外提供原生 **“浏览…”** 选目录按钮，macOS / Linux 使用手动输入绝对路径。
+  - 用户所选或输入的文件夹直接作为全局 `archive_root`（目录名任意，不强制追加 `_BranchLearn` 等后缀）。
+  - 已有显式 `archive_root`（如老用户的 `D:/learn/Branchlearn`）原样保留；Windows 无可用 `D:` 盘的新机将默认回退到 `%USERPROFILE%\Branchlearn`（macOS / Linux 默认 `~/.branchlearn/archive`）。
+- **预览、迁移与取消**：
+  - 无须移动现有归档时，按钮显示 **“保存”**，仅在验证可写后更新全局配置；
+  - 若已有归档需要迁移，保存前会展示待迁移的**会话数、笔记数与文件数**以及目标路径，点击 **“迁移并保存”** 后先完成全量备份并保留原目录与原文件不删除，最后更新 `config.json`（仍保持 `bound_only`、暂停状态及原笔记/改名/公式/图片完整）；
+  - 点击 **“取消”** 直接关闭窗口，不改变配置与磁盘文件。
+- **Obsidian Vault 说明**：切换到新归档目录后，只需在 Obsidian 中通过“打开本地仓库”将该新目录作为独立 Vault 注册打开即可，不会自动改动其它已有 Vault，也不会把文件复制回 FPKS。
 
 ---
 
