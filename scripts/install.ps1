@@ -13,8 +13,9 @@ $staging = Join-Path ([IO.Path]::GetTempPath()) ('branchlearn-install-' + [guid]
 New-Item -ItemType Directory -Path $staging -Force | Out-Null
 try {
     $archive = Join-Path $staging $asset
-    Invoke-WebRequest "$releaseUrl/$asset" -OutFile $archive
-    $checksums = (Invoke-WebRequest "$releaseUrl/SHA256SUMS").Content
+    Invoke-WebRequest "$releaseUrl/$asset" -OutFile $archive -UseBasicParsing
+    $checksums = (Invoke-WebRequest "$releaseUrl/SHA256SUMS" -UseBasicParsing).Content
+    if ($checksums -is [byte[]]) { $checksums = [Text.Encoding]::UTF8.GetString($checksums) }
     $expected = (($checksums -split "`n") | Where-Object { $_ -match ('\s+\*?' + [regex]::Escape($asset) + '\s*$') }) -split '\s+' | Select-Object -First 1
     if (-not $expected -or (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ine $expected) { throw 'Release checksum mismatch' }
     Expand-Archive -LiteralPath $archive -DestinationPath (Join-Path $staging 'payload')
