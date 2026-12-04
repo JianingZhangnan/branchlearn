@@ -6,9 +6,12 @@ use anyhow::{ensure, Context, Result};
 mod native_input;
 #[path = "native_picker_recovery.rs"]
 mod native_picker_recovery;
+#[path = "native_snapshot.rs"]
+mod native_snapshot;
 use branchlearn::navigation::{self, SourceTarget, TimelineMapping};
 use native_input::InputMonitor;
 pub use native_picker_recovery::recover_picker_owner;
+use native_snapshot::Node;
 use serde_json::{json, Value};
 use std::{
     cell::RefCell,
@@ -21,7 +24,7 @@ use windows::{
     core::{BSTR, PCWSTR, PWSTR},
     Win32::{
         Foundation::{
-            CloseHandle, FILETIME, HANDLE, HWND, POINT, RECT, WAIT_ABANDONED, WAIT_OBJECT_0,
+            CloseHandle, FILETIME, HANDLE, HWND, LPARAM, POINT, RECT, WAIT_ABANDONED, WAIT_OBJECT_0,
         },
         System::{
             Com::{
@@ -234,6 +237,7 @@ struct Observation {
     cid: String,
     document: IUIAutomationElement,
     inputs: Option<Vec<IUIAutomationElement>>,
+    elements: Option<Vec<IUIAutomationElement>>,
 }
 struct ObservationScope<'a>(&'a RefCell<Option<Observation>>);
 impl Drop for ObservationScope<'_> {
@@ -257,7 +261,42 @@ impl Uia {
             observation: RefCell::new(None),
         })
     }
+    fn renderer_windows(&self) -> Result<Vec<HWND>> {
+        self.identity.check(false)?;
+        unsafe extern "system" fn collect(hwnd: HWND, parameter: LPARAM) -> windows::core::BOOL {
+            let windows = unsafe { &mut *(parameter.0 as *mut Vec<HWND>) };
+            if windows.len() >= 128 {
+                return false.into();
+            }
+            let mut class = [0u16; 128];
+            let length = unsafe { GetClassNameW(hwnd, &mut class) };
+            if String::from_utf16_lossy(&class[..length.max(0) as usize])
+                .starts_with("Chrome_RenderWidgetHostHWND")
+            {
+                windows.push(hwnd);
+            }
+            true.into()
+        }
+        let mut renderers = vec![];
+        unsafe {
+            let _ = EnumChildWindows(
+                Some(self.identity.hwnd),
+                Some(collect),
+                LPARAM(&mut renderers as *mut Vec<HWND> as isize),
+            );
+        }
+        ensure!(renderers.len() < 128, "too many AGY renderer windows");
+        Ok(renderers)
+    }
     fn observe<T>(&self, cid: &str, read: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.with_document(cid, || {
+            let inputs = self.inputs(cid)?;
+            self.observation.borrow_mut().as_mut().unwrap().inputs =
+                Some(inputs.into_iter().map(|(element, _)| element).collect());
+            read()
+        })
+    }
+    fn with_document<T>(&self, cid: &str, read: impl FnOnce() -> Result<T>) -> Result<T> {
         ensure!(
             self.observation.borrow().is_none(),
             "nested native observation"
@@ -267,11 +306,9 @@ impl Uia {
             cid: cid.into(),
             document,
             inputs: None,
+            elements: None,
         });
         let _scope = ObservationScope(&self.observation);
-        let inputs = self.inputs(cid)?;
-        self.observation.borrow_mut().as_mut().unwrap().inputs =
-            Some(inputs.into_iter().map(|(element, _)| element).collect());
         // One coherent, freshly bound document/composer per sample. The scope
         // discards every proxy on success or error; the next sample reacquires.
         read()
@@ -324,57 +361,149 @@ impl Uia {
             ensure!(sample.cid == cid, "native observation conversation changed");
             return Ok(sample.document.clone());
         }
-        let docs: Vec<_> = self
-            .typed(&self.root()?, UIA_DocumentControlTypeId)?
-            .into_iter()
-            .filter(|e| cid_from_url(&value(e)).as_deref() == Some(cid))
-            .collect();
+        let cache = unsafe { self.api.CreateCacheRequest()? };
+        unsafe {
+            cache.AddProperty(UIA_ControlTypePropertyId)?;
+            cache.AddProperty(UIA_ValueValuePropertyId)?;
+        }
+        // Chromium can retire a window-root proxy after detaching a webview.
+        // Resolve the currently displayed renderer fragments by hit testing,
+        // then bind their nearest document without crossing an embedded view.
+        let walker = unsafe { self.api.ControlViewWalker()? };
+        let mut hit_docs = vec![];
+        for renderer in self.renderer_windows()? {
+            let mut bounds = RECT::default();
+            unsafe {
+                GetWindowRect(renderer, &mut bounds)?;
+            }
+            if bounds.right <= bounds.left || bounds.bottom <= bounds.top {
+                continue;
+            }
+            let point = POINT {
+                x: bounds.left + (bounds.right - bounds.left) / 2,
+                y: bounds.top + (bounds.bottom - bounds.top) / 2,
+            };
+            if unsafe { GetAncestor(WindowFromPoint(point), GA_ROOT) } != self.identity.hwnd {
+                continue;
+            }
+            let Ok(mut current) = (unsafe { self.api.ElementFromPointBuildCache(point, &cache) })
+            else {
+                continue;
+            };
+            for _ in 0..90 {
+                if unsafe { current.CachedControlType()? } == UIA_DocumentControlTypeId {
+                    let property =
+                        unsafe { current.GetCachedPropertyValue(UIA_ValueValuePropertyId)? };
+                    let url = BSTR::try_from(&property)
+                        .map(|s| s.to_string())
+                        .unwrap_or_default();
+                    if cid_from_url(&url).as_deref() == Some(cid)
+                        && !hit_docs.iter().any(|doc| {
+                            unsafe { self.api.CompareElements(doc, &current) }
+                                .is_ok_and(|same| same.as_bool())
+                        })
+                    {
+                        hit_docs.push(current);
+                    }
+                    break;
+                }
+                match unsafe { walker.GetParentElementBuildCache(&current, &cache) } {
+                    Ok(parent) => current = parent,
+                    Err(_) => break,
+                }
+            }
+        }
+        ensure!(hit_docs.len() <= 1, "source conversation is ambiguous");
+        if let Some(doc) = hit_docs.pop() {
+            return Ok(doc);
+        }
+        let condition = unsafe { self.api.CreateTrueCondition()? };
+        let mut stack = vec![(unsafe { self.root()?.BuildUpdatedCache(&cache)? }, 0usize)];
+        let mut docs = vec![];
+        let mut count = 0;
+        while let Some((element, depth)) = stack.pop() {
+            count += 1;
+            ensure!(
+                count <= 16000 && depth <= 90,
+                "AGY document discovery exceeds budget"
+            );
+            if unsafe { element.CachedControlType()? } == UIA_DocumentControlTypeId {
+                let property = unsafe { element.GetCachedPropertyValue(UIA_ValueValuePropertyId)? };
+                let url = BSTR::try_from(&property)
+                    .map(|s| s.to_string())
+                    .unwrap_or_default();
+                if cid_from_url(&url).as_deref() == Some(cid) {
+                    docs.push(element);
+                }
+                // Never descend into a web document while locating the host.
+                // Hidden/reopening sidecar providers can block a whole-window
+                // descendant query even when its target is the native document.
+                continue;
+            }
+            let children =
+                unsafe { element.FindAllBuildCache(TreeScope_Children, &condition, &cache) }
+                    .context("read native document frontier")?;
+            let length = unsafe { children.Length()? };
+            ensure!(length <= 16000, "AGY document discovery exceeds budget");
+            for index in (0..length).rev() {
+                stack.push((unsafe { children.GetElement(index)? }, depth + 1));
+            }
+        }
         ensure!(
             docs.len() == 1,
             "waiting for the unique source conversation"
         );
         Ok(docs[0].clone())
     }
-    fn is_native(&self, element: &IUIAutomationElement, cid: &str) -> bool {
-        let walker = match unsafe { self.api.ControlViewWalker() } {
-            Ok(v) => v,
-            Err(_) => return false,
-        };
-        let mut current = element.clone();
-        for _ in 0..90 {
-            if unsafe { current.CurrentControlType() }.ok() == Some(UIA_DocumentControlTypeId) {
-                let url = value(&current);
-                if url.starts_with("plugin:") {
-                    return false;
-                }
-                if cid_from_url(&url).as_deref() == Some(cid) {
-                    return true;
-                }
-            }
-            current = match unsafe { walker.GetParentElement(&current) } {
-                Ok(p) => p,
-                Err(_) => return false,
-            };
-        }
-        false
-    }
     fn button(&self, cid: &str, label: &str) -> Result<IUIAutomationElement> {
-        let doc = self.document(cid)?;
-        let found: Vec<_> = self
-            .named(&doc, label)?
-            .into_iter()
-            .filter(|e| {
-                visible(e)
-                    && unsafe { e.CurrentControlType() }.ok() == Some(UIA_ButtonControlTypeId)
-                    && self.is_native(e, cid)
-            })
-            .collect();
+        let selected = self
+            .optional_button(cid, label)?
+            .with_context(|| format!("native {label} button is unavailable"))?;
+        let actual = unsafe { selected.CurrentName()? }.to_string();
+        let cached = unsafe { selected.CachedName()? }.to_string();
         ensure!(
-            found.len() == 1,
-            "native {label} button is unavailable or ambiguous"
+            actual == cached
+                && (parse_turn_label(label).is_some() || visible(&selected))
+                && unsafe { selected.CurrentIsEnabled()? }.as_bool()
+                && unsafe { selected.CurrentControlType()? } == UIA_ButtonControlTypeId,
+            "native button identity changed during observation"
         );
-        Ok(found[0].clone())
+
+        Ok(selected)
     }
+    fn optional_button(&self, cid: &str, label: &str) -> Result<Option<IUIAutomationElement>> {
+        let doc = self.document(cid)?;
+        // AGY localizes pane controls, while native turn labels stay English.
+        // Query exact aliases in the verified host document, never the Sidebar.
+        let alias = match label {
+            "Maximize Pane" => Some("最大化面板"),
+            "Restore Pane" => Some("还原面板"),
+            "Toggle Side Panel" => Some("切换侧面板"),
+            _ => None,
+        };
+        let mut found = vec![];
+        for element in native_snapshot_elements(self, &doc)? {
+            if unsafe { element.CachedControlType()? } != UIA_ButtonControlTypeId {
+                continue;
+            }
+            let name = unsafe { element.CachedName()? }.to_string();
+            if name != label && alias.is_none_or(|alias| name != alias) {
+                continue;
+            }
+            let bounds = unsafe { element.CachedBoundingRectangle()? };
+            if (parse_turn_label(label).is_some()
+                || !unsafe { element.CachedIsOffscreen()? }.as_bool())
+                && unsafe { element.CachedIsEnabled()? }.as_bool()
+                && bounds.right > bounds.left
+                && bounds.bottom > bounds.top
+            {
+                found.push(element);
+            }
+        }
+        ensure!(found.len() <= 1, "native {label} button is ambiguous");
+        Ok(found.into_iter().next())
+    }
+
     fn inputs(&self, cid: &str) -> Result<Vec<(IUIAutomationElement, String)>> {
         self.identity.check(false)?;
         if let Some(sample) = self.observation.borrow().as_ref() {
@@ -386,22 +515,32 @@ impl Uia {
             }
         }
         let doc = self.document(cid)?;
-        let all = self.named(&doc, "Message input")?;
-        let inputs: Vec<_> = all
-            .into_iter()
-            .filter(|e| self.is_native(e, cid))
-            .filter(|e| {
-                unsafe { e.CurrentControlType() }
-                    .is_ok_and(|t| t == UIA_ComboBoxControlTypeId || t == UIA_EditControlTypeId)
-            })
-            .map(Self::input_value)
-            .collect::<Result<_>>()?;
+        let mut inputs = vec![];
+        for element in native_snapshot_elements(self, &doc)? {
+            let kind = unsafe { element.CachedControlType()? };
+            if (kind == UIA_ComboBoxControlTypeId || kind == UIA_EditControlTypeId)
+                && unsafe { element.CachedName()? } == "Message input"
+            {
+                inputs.push(element);
+            }
+        }
         ensure!(
             inputs.len() == 1,
             "multiple or unavailable native conversation inputs"
         );
-        Ok(inputs)
+        // Resolve the live composer from this native-only snapshot, without a
+        // second descendant search through a reopening sidecar document.
+        let live = inputs.remove(0);
+        let kind = unsafe { live.CurrentControlType()? };
+        ensure!(
+            unsafe { live.CurrentName()? } == "Message input"
+                && (kind == UIA_EditControlTypeId || kind == UIA_ComboBoxControlTypeId),
+            "native composer identity changed during observation"
+        );
+        let value = Self::input_value(live)?;
+        Ok(vec![value])
     }
+
     fn input_value(e: IUIAutomationElement) -> Result<(IUIAutomationElement, String)> {
         // An unavailable provider is not an empty draft. Propagate staleness
         // so the entire observation is discarded and reacquired on retry.
@@ -413,7 +552,19 @@ impl Uia {
         Ok((e, v))
     }
     fn invoke(&self, cid: &str, label: &str, guard: &mut Guard, restoring: bool) -> Result<String> {
-        self.activate(cid, label, guard, restoring, false)
+        // Chromium can complete a pane toggle while its Invoke provider times
+        // out during reflow. Use the existing hit-tested, tagged click for
+        // layout controls; retain the native turn Invoke/receipt protocol.
+        self.activate(
+            cid,
+            label,
+            guard,
+            restoring,
+            matches!(
+                label,
+                "Maximize Pane" | "Restore Pane" | "Toggle Side Panel"
+            ),
+        )
     }
     fn click(&self, cid: &str, label: &str, guard: &mut Guard, restoring: bool) -> Result<String> {
         self.activate(cid, label, guard, restoring, true)
@@ -440,10 +591,13 @@ impl Uia {
                 unsafe { e.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) }
             {
                 unsafe {
-                    pattern.Invoke()?;
+                    pattern
+                        .Invoke()
+                        .with_context(|| format!("invoke native {label}"))?;
                 }
                 return Ok("invoke".into());
             }
+
             if let Ok(pattern) = unsafe {
                 e.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
                     UIA_LegacyIAccessiblePatternId,
@@ -574,6 +728,7 @@ impl Uia {
                 "pointer restoration was rejected"
             );
         }
+
         Ok("verified-element-center".into())
     }
 }
@@ -692,21 +847,49 @@ fn wait_for<T>(
     Err(last.unwrap_or_else(|| anyhow::anyhow!("native navigation timed out")))
 }
 
+fn cached_visible(e: &IUIAutomationElement) -> bool {
+    unsafe { e.CachedIsOffscreen() }.is_ok_and(|off| !off.as_bool())
+        && unsafe { e.CachedIsEnabled() }.is_ok_and(|on| on.as_bool())
+        && unsafe { e.CachedBoundingRectangle() }
+            .is_ok_and(|r| r.right > r.left && r.bottom > r.top)
+}
+fn cached_in_rail(element: &IUIAutomationElement) -> bool {
+    let mut current = element.clone();
+    for _ in 0..90 {
+        if unsafe { current.CachedName() }.is_ok_and(|name| name == "Conversation turns") {
+            return true;
+        }
+        match unsafe { current.GetCachedParent() } {
+            Ok(parent) => current = parent,
+            Err(_) => return false,
+        }
+    }
+    false
+}
 fn turn_mapping(uia: &Uia, cid: &str, target: &SourceTarget) -> Result<(TimelineMapping, String)> {
     let doc = uia.document(cid)?;
-    let rails: Vec<_> = uia
-        .named(&doc, "Conversation turns")?
-        .into_iter()
-        .filter(|e| visible(e) && uia.is_native(e, cid))
+    let elements = native_snapshot_elements(uia, &doc)?;
+    let rails: Vec<_> = elements
+        .iter()
+        .filter(|e| unsafe { e.CachedName() }.is_ok_and(|name| name == "Conversation turns"))
         .collect();
     ensure!(
         rails.len() == 1,
         "native timeline is hidden or multiple conversation panes are present"
     );
-    let turns = uia.typed(&rails[0], UIA_ButtonControlTypeId)?;
+    let turns: Vec<_> = elements
+        .iter()
+        .filter(|e| unsafe { e.CachedControlType() }.ok() == Some(UIA_ButtonControlTypeId))
+        .filter(|e| {
+            unsafe { e.CachedName() }
+                .is_ok_and(|name| parse_turn_label(&name.to_string()).is_some())
+        })
+        .filter(|e| cached_in_rail(e))
+        .cloned()
+        .collect();
     let mut totals = std::collections::BTreeSet::new();
-    for e in turns.iter().filter(|e| visible(e)) {
-        let n = name(e);
+    for e in &turns {
+        let n = unsafe { e.CachedName()? }.to_string();
         if let Some((_, total)) = parse_turn_label(&n) {
             totals.insert(total);
         }
@@ -731,7 +914,7 @@ fn turn_mapping(uia: &Uia, cid: &str, target: &SourceTarget) -> Result<(Timeline
     // a same-named element supplied by the sidecar.
     let selected: Vec<_> = turns
         .iter()
-        .filter(|e| name(e) == label && visible(e))
+        .filter(|e| unsafe { e.CachedName() }.is_ok_and(|name| name == label))
         .collect();
     ensure!(
         selected.len() == 1,
@@ -766,8 +949,7 @@ fn target_current(uia: &Uia, cid: &str, label: &str) -> Result<bool> {
 #[windows::core::implement(IUIAutomationEventHandler)]
 struct LiveHandler {
     messages: Arc<Mutex<Vec<String>>>,
-    expected: String,
-    api: IUIAutomation,
+    expected: Arc<Mutex<String>>,
 }
 impl IUIAutomationEventHandler_Impl for LiveHandler_Impl {
     fn HandleAutomationEvent(
@@ -776,32 +958,30 @@ impl IUIAutomationEventHandler_Impl for LiveHandler_Impl {
         _: UIA_EVENT_ID,
     ) -> windows::core::Result<()> {
         if let Some(sender) = sender.as_ref() {
-            let mut text = name(sender);
+            let expected = self.expected.lock().map(|s| s.clone()).unwrap_or_default();
+            if expected.is_empty() {
+                return Ok(());
+            }
+            let mut text = unsafe { sender.CachedName()? }.to_string();
             // Chromium can emit on an unnamed aria-live container; its Text
             // child, rather than the container Name, carries the announcement.
-            if text != self.expected {
-                let condition = unsafe {
-                    self.api.CreatePropertyCondition(
-                        UIA_NamePropertyId,
-                        &self.expected.as_str().into(),
-                    )?
-                };
-                if let Ok(children) = unsafe { sender.FindAll(TreeScope_Descendants, &condition) } {
+            if text != expected {
+                if let Ok(children) = unsafe { sender.GetCachedChildren() } {
                     let count = unsafe { children.Length()? };
                     if count <= 8
                         && (0..count).any(|i| {
                             unsafe { children.GetElement(i) }.is_ok_and(|e| {
-                                unsafe { e.CurrentControlType() }.ok()
-                                    != Some(UIA_ButtonControlTypeId)
+                                unsafe { e.CachedName() }.is_ok_and(|name| name == expected)
+                                    && unsafe { e.CachedControlType() }.ok()
+                                        != Some(UIA_ButtonControlTypeId)
                             })
                         })
                     {
-                        text = self.expected.clone();
+                        text = expected.clone();
                     }
                 }
             }
-            if text == self.expected
-                && unsafe { sender.CurrentControlType()? } != UIA_ButtonControlTypeId
+            if text == expected && unsafe { sender.CachedControlType()? } != UIA_ButtonControlTypeId
             {
                 if let Ok(mut messages) = self.messages.lock() {
                     if messages.len() < 16 {
@@ -818,23 +998,29 @@ struct LiveObserver {
     doc: IUIAutomationElement,
     handler: IUIAutomationEventHandler,
     messages: Arc<Mutex<Vec<String>>>,
+    expected: Arc<Mutex<String>>,
 }
 impl LiveObserver {
     fn new(uia: &Uia, cid: &str, label: &str) -> Result<Self> {
         let doc = uia.document(cid)?;
         let messages = Arc::new(Mutex::new(vec![]));
+        let expected = Arc::new(Mutex::new(label.to_owned()));
         let handler: IUIAutomationEventHandler = LiveHandler {
             messages: messages.clone(),
-            expected: label.to_owned(),
-            api: uia.api.clone(),
+            expected: expected.clone(),
         }
         .into();
+        let cache = unsafe { uia.api.CreateCacheRequest()? };
         unsafe {
+            cache.SetTreeScope(TreeScope(TreeScope_Element.0 | TreeScope_Children.0))?;
+            cache.SetAutomationElementMode(AutomationElementMode_None)?;
+            cache.AddProperty(UIA_NamePropertyId)?;
+            cache.AddProperty(UIA_ControlTypePropertyId)?;
             uia.api.AddAutomationEventHandler(
                 UIA_LiveRegionChangedEventId,
                 &doc,
                 TreeScope_Subtree,
-                None,
+                &cache,
                 &handler,
             )?;
         }
@@ -843,7 +1029,19 @@ impl LiveObserver {
             doc,
             handler,
             messages,
+            expected,
         })
+    }
+    fn arm(&self, label: &str) -> Result<()> {
+        *self
+            .expected
+            .lock()
+            .map_err(|_| anyhow::anyhow!("native event monitor unavailable"))? = label.to_owned();
+        self.messages
+            .lock()
+            .map_err(|_| anyhow::anyhow!("native event monitor unavailable"))?
+            .clear();
+        Ok(())
     }
     fn saw(&self, label: &str) -> bool {
         self.messages
@@ -877,32 +1075,286 @@ fn exact_text(text: &str) -> String {
         .join(" ")
 }
 fn near_native_start(uia: &Uia, element: &IUIAutomationElement, r: RECT) -> bool {
-    let Ok(walker) = (unsafe { uia.api.ControlViewWalker() }) else {
-        return false;
-    };
     let mut current = element.clone();
     for _ in 0..80 {
-        if let Ok(scroll) = unsafe {
-            current.GetCurrentPatternAs::<IUIAutomationScrollPattern>(UIA_ScrollPatternId)
-        } {
-            if unsafe { scroll.CurrentVerticallyScrollable() }.is_ok_and(|v| v.as_bool()) {
-                if let Ok(viewport) = rect(&current) {
-                    let distance = r.top - viewport.top;
-                    // Native N places the section 16 CSS px from the top;
-                    // user-bubble padding fits within this 96 CSS px band.
-                    let band = unsafe { GetDpiForWindow(uia.identity.hwnd) }.max(96) as i32;
-                    return distance >= 0
-                        && distance <= band.min((viewport.bottom - viewport.top) / 3)
-                        && r.bottom <= viewport.bottom;
-                }
+        if unsafe { current.GetCachedPropertyValue(UIA_ScrollVerticallyScrollablePropertyId) }
+            .is_ok_and(|value| bool::try_from(&value).unwrap_or(false))
+        {
+            if let Ok(viewport) = unsafe { current.CachedBoundingRectangle() } {
+                let distance = r.top - viewport.top;
+                // Native N places the section 16 CSS px from the top;
+                // user-bubble padding fits within this 96 CSS px band.
+                let band = unsafe { GetDpiForWindow(uia.identity.hwnd) }.max(96) as i32;
+                return distance >= 0
+                    && distance <= band.min((viewport.bottom - viewport.top) / 3)
+                    && r.bottom <= viewport.bottom;
             }
         }
-        match unsafe { walker.GetParentElement(&current) } {
+        match unsafe { current.GetCachedParent() } {
             Ok(parent) => current = parent,
             Err(_) => break,
         }
     }
     false
+}
+fn native_snapshot_elements(
+    uia: &Uia,
+    doc: &IUIAutomationElement,
+) -> Result<Vec<IUIAutomationElement>> {
+    if let Some(elements) = uia
+        .observation
+        .borrow()
+        .as_ref()
+        .and_then(|sample| sample.elements.as_ref())
+    {
+        return Ok(elements.clone());
+    }
+    let make_cache = |scope| -> Result<IUIAutomationCacheRequest> {
+        let cache = unsafe { uia.api.CreateCacheRequest()? };
+        unsafe {
+            cache.SetTreeScope(scope)?;
+            cache.SetAutomationElementMode(AutomationElementMode_Full)?;
+            cache.AddProperty(UIA_ControlTypePropertyId)?;
+            cache.AddProperty(UIA_NamePropertyId)?;
+            cache.AddProperty(UIA_BoundingRectanglePropertyId)?;
+            cache.AddProperty(UIA_IsOffscreenPropertyId)?;
+            cache.AddProperty(UIA_IsEnabledPropertyId)?;
+            cache.AddProperty(UIA_AriaRolePropertyId)?;
+            cache.AddProperty(UIA_ScrollVerticallyScrollablePropertyId)?;
+        }
+        Ok(cache)
+    };
+    let shallow = make_cache(TreeScope(TreeScope_Element.0 | TreeScope_Children.0))?;
+    let subtree = make_cache(TreeScope_Subtree)?;
+    let root = unsafe { doc.BuildUpdatedCache(&shallow)? };
+    let mut stack = vec![(root, 0usize)];
+    let mut elements = vec![];
+    let mut count = 0;
+    while let Some((node, depth)) = stack.pop() {
+        count += 1;
+        ensure!(
+            count <= 16000 && depth <= 90,
+            "native snapshot exceeds observation budget"
+        );
+        let wrapped = CachedNode(node.clone());
+        let kind = wrapped.kind()?;
+        if depth > 0 && kind == native_snapshot::Kind::Document {
+            continue;
+        }
+        let scrollable =
+            unsafe { node.GetCachedPropertyValue(UIA_ScrollVerticallyScrollablePropertyId) }
+                .is_ok_and(|value| bool::try_from(&value).unwrap_or(false));
+        if scrollable || kind == native_snapshot::Kind::Rail {
+            // Native scroll lanes and the rail have no embedded webview.
+            // Never fetch a whole host subtree across a detached sidecar.
+            let root = unsafe { node.BuildUpdatedCache(&subtree)? };
+            elements.extend(
+                native_snapshot::source_elements(CachedNode(root))?
+                    .into_iter()
+                    .map(|node| node.0),
+            );
+        } else {
+            if matches!(
+                kind,
+                native_snapshot::Kind::Text
+                    | native_snapshot::Kind::Button
+                    | native_snapshot::Kind::Editable
+            ) {
+                elements.push(node.clone());
+            }
+            if kind == native_snapshot::Kind::Editable || kind == native_snapshot::Kind::Text {
+                continue;
+            }
+            let fresh = unsafe { node.BuildUpdatedCache(&shallow)? };
+            let children = CachedNode(fresh).children()?;
+            stack.extend(children.into_iter().rev().map(|child| (child.0, depth + 1)));
+        }
+        ensure!(
+            elements.len() + stack.len() <= 16000,
+            "native snapshot exceeds observation budget"
+        );
+    }
+    if let Some(sample) = uia.observation.borrow_mut().as_mut() {
+        sample.elements = Some(elements.clone());
+    }
+    Ok(elements)
+}
+#[derive(Clone)]
+struct CachedNode(IUIAutomationElement);
+impl native_snapshot::Node for CachedNode {
+    fn kind(&self) -> Result<native_snapshot::Kind> {
+        use native_snapshot::Kind;
+        let kind = unsafe { self.0.CachedControlType()? };
+        Ok(if kind == UIA_DocumentControlTypeId {
+            Kind::Document
+        } else if kind == UIA_EditControlTypeId || kind == UIA_ComboBoxControlTypeId {
+            Kind::Editable
+        } else if unsafe { self.0.CachedName()? } == "Conversation turns" {
+            Kind::Rail
+        } else if kind == UIA_TextControlTypeId {
+            Kind::Text
+        } else if kind == UIA_ButtonControlTypeId {
+            Kind::Button
+        } else {
+            Kind::Other
+        })
+    }
+    fn children(&self) -> Result<Vec<Self>> {
+        // UIA succeeds with a null array for a leaf. Do not swallow a real
+        // provider/cache error, which could hide an assistant-message boundary.
+        let mut children = std::ptr::null_mut();
+        unsafe {
+            (windows::core::Interface::vtable(&self.0).GetCachedChildren)(
+                windows::core::Interface::as_raw(&self.0),
+                &mut children,
+            )
+            .ok()?;
+        }
+        if children.is_null() {
+            return Ok(vec![]);
+        }
+        let children: IUIAutomationElementArray =
+            unsafe { windows::core::Interface::from_raw(children) };
+        let count = unsafe { children.Length()? };
+        ensure!(
+            (0..=16000).contains(&count),
+            "native text exceeds observation budget"
+        );
+        (0..count)
+            .map(|index| Ok(Self(unsafe { children.GetElement(index)? })))
+            .collect()
+    }
+}
+fn load_older_messages(uia: &Uia, guard: &mut Guard, cid: &str, draft: &str) -> Result<bool> {
+    let candidate = uia.observe(cid, || {
+        let doc = uia.document(cid)?;
+        let mut found = vec![];
+        for element in native_snapshot_elements(uia, &doc)? {
+            if unsafe { element.CachedControlType()? } != UIA_ButtonControlTypeId {
+                continue;
+            }
+            let name = unsafe { element.CachedName()? }.to_string();
+            if native_snapshot::older_message_counts(&name).is_some() {
+                found.push((element, name));
+            }
+        }
+        ensure!(
+            found.len() <= 1,
+            "native older-message control is ambiguous"
+        );
+        Ok(found.pop())
+    })?;
+    let Some((element, label)) = candidate else {
+        return Ok(false);
+    };
+    guard.check(uia)?;
+    ensure!(
+        uia.inputs(cid)?[0].1 == draft,
+        "composer changed before loading native history"
+    );
+    ensure!(
+        unsafe { element.CurrentName()? } == label
+            && unsafe { element.CurrentIsEnabled()? }.as_bool(),
+        "native history control changed"
+    );
+    let pattern =
+        unsafe { element.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)? };
+    match unsafe { pattern.Invoke() } {
+        Err(error) if error.code().0 == UIA_E_TIMEOUT as i32 => (),
+        result => result.context("load older native messages")?,
+    }
+    // Invoke can time out after AGY has queued the page load. Certify actual
+    // increased native record counts, never the action return or a temporary
+    // disappearance of the pager while it is still loading.
+    wait(uia, guard, 3, || {
+        uia.observe(cid, || {
+            let doc = uia.document(cid)?;
+            ensure!(
+                native_snapshot_elements(uia, &doc)?.iter().any(|e| unsafe {
+                    e.CachedControlType()
+                }
+                .ok()
+                    == Some(UIA_ButtonControlTypeId)
+                    && unsafe { e.CachedName() }.is_ok_and(|name| {
+                        native_snapshot::history_advanced(&label, &name.to_string())
+                    })),
+                "waiting for native historical messages"
+            );
+            Ok(())
+        })
+    })?;
+    Ok(true)
+}
+fn scroll_to_unique_question(
+    uia: &Uia,
+    guard: &mut Guard,
+    cid: &str,
+    question: &str,
+    draft: &str,
+) -> Result<bool> {
+    for _ in 0..80 {
+        guard.check(uia)?;
+        let candidate = uia.observe(cid, || {
+            ensure!(
+                uia.inputs(cid)?[0].1 == draft,
+                "composer changed while locating native question"
+            );
+            source_question_element(uia, cid, question)
+        })?;
+        if let Some(element) = candidate {
+            if let Ok(pattern) = unsafe {
+                element
+                    .GetCurrentPatternAs::<IUIAutomationScrollItemPattern>(UIA_ScrollItemPatternId)
+            } {
+                guard.check(uia)?;
+                ensure!(
+                    exact_text(&unsafe { element.CurrentName()? }.to_string())
+                        == exact_text(question),
+                    "native source question changed before scrolling"
+                );
+                ensure!(
+                    uia.inputs(cid)?[0].1 == draft,
+                    "composer changed before native scroll"
+                );
+                match unsafe { pattern.ScrollIntoView() } {
+                    Err(error) if error.code().0 == UIA_E_TIMEOUT as i32 => (),
+                    result => result.context("scroll to complete native question")?,
+                }
+                // The caller still requires actual complete visible source
+                // text and consecutive stable samples before any success.
+                return Ok(true);
+            }
+        }
+        // AGY initially exposes only its latest 32 source records. Use its
+        // own native control to materialize older messages while
+        // preserving the tree, then re-resolve the actual complete question.
+        if !load_older_messages(uia, guard, cid, draft)? {
+            return Ok(false);
+        }
+    }
+    anyhow::bail!("native source history exceeds navigation budget")
+}
+fn source_question_element(
+    uia: &Uia,
+    cid: &str,
+    question: &str,
+) -> Result<Option<IUIAutomationElement>> {
+    let doc = uia.document(cid)?;
+    let mut elements = vec![];
+    let mut texts = vec![];
+    for element in native_snapshot_elements(uia, &doc)? {
+        if unsafe { element.CachedControlType()? } != UIA_TextControlTypeId {
+            continue;
+        }
+        let text = exact_text(&unsafe { element.CachedName()? }.to_string());
+        let heading = unsafe { element.CachedAriaRole()? } == "heading";
+        elements.push(element);
+        texts.push((heading, text));
+    }
+    Ok(
+        native_snapshot::unique_user_question_index(&texts, &exact_text(question))?
+            .map(|index| elements.swap_remove(index)),
+    )
 }
 fn source_visible(uia: &Uia, cid: &str, question: &str) -> Result<SourceProof> {
     let full = exact_text(question);
@@ -918,46 +1370,31 @@ fn source_visible(uia: &Uia, cid: &str, question: &str) -> Result<SourceProof> {
     let input_rect = rect(&input[0].0)?;
     // The rail is hidden again after restoring the right split. The native
     // composer bounds still identify this single conversation's content lane.
-    let rails: Vec<_> = uia
-        .named(&doc, "Conversation turns")?
-        .into_iter()
-        .filter(|e| visible(e) && uia.is_native(e, cid))
+    let texts = native_snapshot_elements(uia, &doc)?;
+    let rails: Vec<_> = texts
+        .iter()
+        .filter(|e| unsafe { e.CachedName() }.is_ok_and(|name| name == "Conversation turns"))
+        .filter(|e| cached_visible(e))
         .collect();
     ensure!(rails.len() <= 1, "native content viewport is ambiguous");
     let content_left = if let Some(rail) = rails.first() {
-        rect(rail)?.right
+        unsafe { rail.CachedBoundingRectangle()? }.right
     } else {
         input_rect.left
     };
-    let cache = unsafe { uia.api.CreateCacheRequest()? };
-    unsafe {
-        cache.AddProperty(UIA_NamePropertyId)?;
-        cache.AddProperty(UIA_BoundingRectanglePropertyId)?;
-        cache.AddProperty(UIA_IsOffscreenPropertyId)?;
-        cache.AddProperty(UIA_AriaRolePropertyId)?;
-    }
-    let condition = unsafe {
-        uia.api
-            .CreatePropertyCondition(UIA_ControlTypePropertyId, &UIA_TextControlTypeId.0.into())?
-    };
-    let texts = unsafe { doc.FindAllBuildCache(TreeScope_Descendants, &condition, &cache) }
-        .context("read fresh native user text snapshot")?;
-    let count = unsafe { texts.Length()? };
-    ensure!(count <= 16000, "native text exceeds observation budget");
     let (mut in_user, mut first, mut region) = (false, false, 0u32);
     let mut visible_text = vec![];
     let mut matches: Vec<SourceProof> = vec![];
-    for i in 0..count {
-        let e = unsafe { texts.GetElement(i)? };
+    for e in texts {
+        if unsafe { e.CachedControlType()? } != UIA_TextControlTypeId {
+            continue;
+        }
         let raw = unsafe { e.CachedName()? }.to_string();
         let role = unsafe { e.CachedAriaRole()? }.to_string();
         // These native h5 markers are verified in the host source and real AX.
         // A same word in an assistant response, quote, sidebar or editor is not
         // user-message evidence. Track DOM order before filtering visibility.
         if role == "heading" && ["You said", "Agent said"].contains(&raw.as_str()) {
-            if !uia.is_native(&e, cid) {
-                continue;
-            }
             in_user = raw == "You said";
             first = in_user;
             if in_user {
@@ -981,30 +1418,6 @@ fn source_visible(uia: &Uia, cid: &str, question: &str) -> Result<SourceProof> {
             || r.left < content_left
             || r.bottom > input_rect.top
         {
-            continue;
-        }
-        if !uia.is_native(&e, cid) {
-            continue;
-        }
-        let walker = unsafe { uia.api.ControlViewWalker()? };
-        let mut ancestor = e.clone();
-        let mut editable = false;
-        for _ in 0..80 {
-            let ty = unsafe { ancestor.CurrentControlType() }
-                .context("read native text ancestor type")?;
-            if ty == UIA_EditControlTypeId || ty == UIA_ComboBoxControlTypeId {
-                editable = true;
-                break;
-            }
-            if ty == UIA_DocumentControlTypeId {
-                break;
-            }
-            match unsafe { walker.GetParentElement(&ancestor) } {
-                Ok(parent) => ancestor = parent,
-                Err(_) => break,
-            }
-        }
-        if editable {
             continue;
         }
         let exact = is_first && exact_text(&raw) == full;
@@ -1166,8 +1579,10 @@ struct Layout {
     restored_maximize: bool,
 }
 fn pane_open(uia: &Uia, cid: &str) -> Result<bool> {
-    uia.document(cid)?;
-    Ok(uia.button(cid, "Maximize Pane").is_ok() || uia.button(cid, "Restore Pane").is_ok())
+    uia.with_document(cid, || {
+        Ok(uia.optional_button(cid, "Maximize Pane")?.is_some()
+            || uia.optional_button(cid, "Restore Pane")?.is_some())
+    })
 }
 fn settle(
     uia: &Uia,
@@ -1176,31 +1591,51 @@ fn settle(
     mut post: impl FnMut() -> Result<bool>,
 ) -> Result<bool> {
     let start = Instant::now();
-    while start.elapsed() < Duration::from_millis(1100) {
+    let mut last_error = None;
+    // The native pane animates its reserved width for 500ms. Reading the
+    // detached/reopening webview during that transition can strand its UIA
+    // provider. Keep cancellation live, then acquire fresh layout evidence.
+    while start.elapsed() < Duration::from_millis(650) {
         if restoring {
             guard.restore_ready(uia)?;
             guard.input.check_epoch(guard.restore_epoch)?;
         } else {
             guard.check(uia)?;
         }
-        if post()? {
-            return Ok(true);
-        }
-        std::thread::sleep(Duration::from_millis(80));
+        std::thread::sleep(Duration::from_millis(50));
     }
-    Ok(false)
+    while start.elapsed() < Duration::from_millis(4500) {
+        // Let Chromium finish the queued pane reflow before asking its new
+        // accessibility provider for state. No input is sent during this wait.
+        std::thread::sleep(Duration::from_millis(80));
+        if restoring {
+            guard.restore_ready(uia)?;
+            guard.input.check_epoch(guard.restore_epoch)?;
+        } else {
+            guard.check(uia)?;
+        }
+        match post() {
+            Ok(true) => return Ok(true),
+            Ok(false) => last_error = None,
+            Err(error) => last_error = Some(error),
+        }
+    }
+    match last_error {
+        Some(error) => Err(error),
+        None => Ok(false),
+    }
 }
 impl Layout {
-    fn hide(&mut self, uia: &Uia, cid: &str, guard: &mut Guard) -> Result<()> {
+    fn prepare(&mut self, uia: &Uia, cid: &str, guard: &mut Guard) -> Result<()> {
         ensure!(
             pane_open(uia, cid)?,
             "requesting right Side Panel is unavailable"
         );
-        if uia.button(cid, "Restore Pane").is_ok() {
+        if uia.optional_button(cid, "Restore Pane")?.is_some() {
             uia.invoke(cid, "Restore Pane", guard, false)?;
             self.restored_maximize = true;
             if !settle(uia, guard, false, || {
-                Ok(uia.button(cid, "Maximize Pane").is_ok())
+                Ok(uia.optional_button(cid, "Maximize Pane")?.is_some())
             })? {
                 // A supported pattern can return S_OK without doing anything.
                 // Retry only while the original opposite state is still real.
@@ -1208,12 +1643,16 @@ impl Layout {
                 uia.click(cid, "Restore Pane", guard, false)?;
                 ensure!(
                     settle(uia, guard, false, || Ok(uia
-                        .button(cid, "Maximize Pane")
-                        .is_ok()))?,
+                        .optional_button(cid, "Maximize Pane")?
+                        .is_some()))?,
                     "right Side Panel did not leave maximized mode"
                 );
             }
         }
+        Ok(())
+    }
+    fn hide(&mut self, uia: &Uia, cid: &str, guard: &mut Guard) -> Result<()> {
+        self.prepare(uia, cid, guard)?;
         uia.invoke(cid, "Toggle Side Panel", guard, false)?;
         self.hidden = true;
         if !settle(uia, guard, false, || Ok(!pane_open(uia, cid)?))? {
@@ -1253,30 +1692,37 @@ impl Layout {
         // On success the original message must remain visible beside the tree.
         // Only failure/cancellation restores an originally maximized tree.
         if self.restored_maximize && !success {
-            if uia.button(cid, "Restore Pane").is_ok() {
+            if uia.optional_button(cid, "Restore Pane")?.is_some() {
                 self.restored_maximize = false;
                 return Ok(());
             }
             let started = Instant::now();
-            while uia.button(cid, "Maximize Pane").is_err()
+            while uia.optional_button(cid, "Maximize Pane")?.is_none()
                 && started.elapsed() < Duration::from_secs(3)
             {
                 std::thread::sleep(Duration::from_millis(80));
             }
             uia.invoke(cid, "Maximize Pane", guard, true)?;
             if !settle(uia, guard, true, || {
-                Ok(uia.button(cid, "Restore Pane").is_ok())
+                Ok(uia.optional_button(cid, "Restore Pane")?.is_some())
             })? {
                 uia.button(cid, "Maximize Pane")?;
                 uia.click(cid, "Maximize Pane", guard, true)?;
                 ensure!(
                     settle(uia, guard, true, || Ok(uia
-                        .button(cid, "Restore Pane")
-                        .is_ok()))?,
+                        .optional_button(cid, "Restore Pane")?
+                        .is_some()))?,
                     "right Side Panel did not restore maximized mode"
                 );
             }
             self.restored_maximize = false;
+        }
+        if success {
+            // A visible pane button can precede Chromium exposing its rebuilt
+            // composer provider. Finish that live read as part of restoration,
+            // before starting the three-second final stability proof.
+            uia.inputs(cid)
+                .context("wait for restored native composer")?;
         }
         Ok(())
     }
@@ -1337,7 +1783,7 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
     let uia = Uia::new(unsafe { GetForegroundWindow() })?;
     let _lease = WindowLease::acquire(&uia.identity)?;
     uia.identity.check(true)?;
-    uia.document(owner)?;
+    wait(&uia, &mut guard, 3, || uia.document(owner))?;
     let marker = format!("BranchLearn navigation {request}");
     wait(&uia, &mut guard, 3, || {
         let markers = uia.named(&uia.root()?, &marker)?;
@@ -1358,15 +1804,20 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
     let mut phase = "source-conversation";
     let mut draft_before = None;
     let mut native_turn_action = None;
+    let mut source_scroll = false;
+    let mut live_observer = None;
     let mut result = (|| -> Result<Value> {
         emit(json!({"state":"progress","requestId":request,"phase":phase}))?;
         wait(&uia, &mut guard, 7, || uia.document(cid))?;
+        // Keep the same event subscription through layout restoration; arm it
+        // only immediately before the native turn action, never from old events.
+        live_observer = Some(LiveObserver::new(&uia, cid, "")?);
         let before = uia.inputs(cid)?;
         let draft = before[0].1.clone();
         draft_before = Some(draft.clone());
         phase = "expose-timeline";
         emit(json!({"state":"progress","requestId":request,"phase":phase}))?;
-        layout.hide(&uia, cid, &mut guard)?;
+        layout.prepare(&uia, cid, &mut guard)?;
         if diagnostic_pause_ms > 0 {
             phase = "diagnostic-pause";
             let until = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis()
@@ -1385,10 +1836,41 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
             }
             // Normal source/ordinal/position verification resumes unchanged.
         }
+        if target.question_unique
+            && navigation::normalize(&target.question).chars().count() >= 6
+            && scroll_to_unique_question(&uia, &mut guard, cid, &target.question, &draft)?
+        {
+            source_scroll = true;
+            phase = "verify-position";
+            emit(json!({"state":"progress","requestId":request,"phase":phase}))?;
+            settled_source(&uia, &mut guard, cid, &target.question, 5, |proof| {
+                ensure!(
+                    proof.exact_user_bubble,
+                    "complete native user question is not visible"
+                );
+                ensure!(
+                    uia.inputs(cid)?[0].1 == draft,
+                    "composer changed during navigation"
+                );
+                Ok(())
+            })?;
+            return Ok(
+                json!({"ok":true,"receipt":"native-uia-source-visible","requestId":request,
+                "conversationId":cid,"userStep":target.user_step,"method":"native-source-scroll-item",
+                "positionProof":"unique-complete-native-user-question"}),
+            );
+        }
+        // Native Invoke does not need the pointer-only rail to be exposed.
+        // Preserve the live split/provider whenever the semantic turn remains
+        // available; expose it only on hosts that actually hide it from UIA.
+        if turn_mapping(&uia, cid, &target).is_err() {
+            layout.hide(&uia, cid, &mut guard)?;
+        }
         let (mapping, label) = wait(&uia, &mut guard, 4, || turn_mapping(&uia, cid, &target))?;
         phase = "native-turn";
         emit(json!({"state":"progress","requestId":request,"phase":phase}))?;
-        let live = LiveObserver::new(&uia, cid, &label)?;
+        let live = live_observer.as_ref().unwrap();
+        live.arm(&label)?;
         // A leading attachment can put question text below the section start.
         // Require the ENTIRE exact user question, full-transcript uniqueness,
         // and the exact target's live state. Repeated/short asks retain start.
@@ -1423,6 +1905,9 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
             // hit-tested semantic element, never fixed coordinates. Re-resolve
             // the same source mapping and retain the original seven-second
             // verification budget and every source/draft/cancellation check.
+            if !layout.hidden {
+                layout.hide(&uia, cid, &mut guard)?;
+            }
             let (fresh_mapping, fresh_label) = turn_mapping(&uia, cid, &target)?;
             ensure!(
                 fresh_mapping.ordinal == mapping.ordinal
@@ -1487,10 +1972,14 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
         let _ = emit(json!({"state":"progress","requestId":request,"phase":phase}));
         // Verify again after the actual split reflow, never certify a source
         // that the restored tree covers. This also covers maximized starts.
-        let final_proof = settled_source(&uia, &mut guard, cid, &target.question, 3, |_| {
+        let final_proof = settled_source(&uia, &mut guard, cid, &target.question, 3, |proof| {
+            ensure!(
+                !source_scroll || proof.exact_user_bubble,
+                "complete native question changed after scrolling"
+            );
             // Positive split-state proof: a stale/unavailable Restore Pane
             // lookup must never be mistaken for evidence that it is absent.
-            uia.button(cid, "Maximize Pane")
+            uia.optional_button(cid, "Maximize Pane")?
                 .context("verify restored split layout")?;
             ensure!(
                 uia.inputs(cid)?[0].1 == *draft_before.as_ref().unwrap(),

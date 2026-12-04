@@ -28,6 +28,8 @@ jobs:
         run: cargo test --locked --test producer_contract
       - name: Native input classification without desktop input
         run: cargo test --locked --test native_input_contract
+      - name: Native snapshot source boundaries without desktop input
+        run: cargo test --locked --test native_snapshot_contract
       - name: Run independent contracts
         shell: bash
         run: |

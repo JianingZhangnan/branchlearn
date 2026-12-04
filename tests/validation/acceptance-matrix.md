@@ -42,8 +42,12 @@ private and unchanged; new evidence uses a separate date directory.
    A conversation-only switch, guessed URI or API success does not pass
    exact-position acceptance. The user now authorizes a standalone Windows UIA
    companion: authenticated node resolution, unique CID/window identity, fresh
-   semantic native turn target, actual content/viewport verification and owned
-   right-panel restoration. CUA is an independent acceptance tool, never a
+   semantic native source target, actual content/viewport verification and owned
+   right-panel restoration. Unique complete long questions may use the native
+   message ScrollItemPattern while preserving the tree. Materialize older native
+   pages when needed, requiring actual increased record counts; action success
+   or timeout alone is never evidence of completed loading or navigation.
+   Short/repeated questions retain native turn selection checks. CUA is an independent acceptance tool, never a
    runtime dependency. Preserve the original left Toggle Sidebar and remove
    the unrequested extra question-navigation overlay.
    A successful jump must leave the source question actually visible: a maximized
@@ -71,7 +75,8 @@ Sample A is a recent confirmed pure SU(2) learning session: seven user turns, tw
 native Quote turns, one existing attachment. Newer unquoted sessions and a session
 mixing learning with website publication were excluded. Identifiers, exact titles,
 questions, paths and original screenshots belong only in the private manifest.
-Supplemental stress sample B contains conflicting source records reusing a step.
-It is excluded from the clean acceptance sample set pending source-history review;
-the auditor checks all of its answer and media records and flags the collision.
+Supplemental stress sample B contains multiple source records reusing a step. Navigation
+keeps the latest input per step, including its presentation tags; prior revisions
+do not add native turns or block unrelated nodes. The auditor separately checks
+all historical answer and media records.
 Sample A remains the latest confirmed qualifying learning session.

@@ -91,13 +91,16 @@ pub fn target(session: &Path, node_id: &str, mode: &str) -> Result<SourceTarget>
             entry["content"].clone(),
             entry["tags"].clone(),
         );
-        if let Some(previous) = inputs.get(&step) {
-            if previous != &identity {
-                bail!("conflicting source user input at the same step");
-            }
-        } else {
-            inputs.insert(step, identity);
-        }
+        // AGY appends revisions when a user edits/resends a question. A step
+        // identifies one native turn, not an immutable log record. Keep its
+        // latest content and presentation tags, including unanswered edits.
+        inputs.insert(step, identity);
+    }
+    let (_, _, content, _) = inputs
+        .get(&node.user_step)
+        .context("source user input is no longer present")?;
+    if transcript::extract_question(content.as_str().unwrap_or("")).0 != turn.question_raw {
+        bail!("source question was edited; retry after its current answer is archived");
     }
     let mut mappings: Vec<TimelineMapping> = vec![];
     for filter in 0..4 {
