@@ -38,7 +38,7 @@
 
 ### 1. 一键安装（推荐，无需 Rust）
 
-- **前提与平台**：本机需已安装兼容版本的 Antigravity（AGY），**终端用户无需安装 Rust 或 Python**。推荐发布包位于 [GitHub Releases (`v1.1.0`)](https://github.com/JianingZhangnan/branchlearn/releases/tag/v1.1.0)（提供 Windows x64、macOS ARM/x64、Linux x64 四平台静态产物与 `SHA256SUMS` 校验；原 `v1.0.0` 亦保持可安装）。
+- **前提与平台**：需具备兼容版本的 Antigravity（AGY）及可用的 Node.js Sidecar 运行环境，**终端用户无需安装 Rust 或 Python**。推荐发布包位于 [GitHub Releases (`v1.1.0`)](https://github.com/JianingZhangnan/branchlearn/releases/tag/v1.1.0)（提供 Windows x64、macOS ARM/x64、Linux x64 四平台静态产物与 `SHA256SUMS` 校验；原 `v1.0.0` 亦保持可安装）。
 - **Windows (PowerShell 5.1 / 7+)**：
   ```powershell
   irm https://raw.githubusercontent.com/JianingZhangnan/branchlearn/main/scripts/install.ps1 | iex

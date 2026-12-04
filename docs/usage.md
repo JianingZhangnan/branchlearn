@@ -16,8 +16,8 @@
 
 ### 1.1 前置说明
 
-- **日常一键安装（无需 Rust / Python）**：仅需本机已安装兼容版本的 Antigravity（AGY），即可通过下方一条命令自动拉取 [GitHub Releases (`v1.1.0`)](https://github.com/JianingZhangnan/branchlearn/releases/tag/v1.1.0) 四平台发布包并完成配置（原 `v1.0.0` 亦保持可安装）。
-- **AGY 侧栏插件运行**：`agy-plugin` 作为 AGY Sidecar 运行时依赖宿主 Node.js 环境（`sidecar.json` 中配置为 `"command": "node"`）。
+- **日常一键安装（无需 Rust / Python）**：需具备兼容版本的 Antigravity（AGY）及可用的 Node.js Sidecar 运行环境，即可通过下方一条命令自动拉取 [GitHub Releases (`v1.1.0`)](https://github.com/JianingZhangnan/branchlearn/releases/tag/v1.1.0) 四平台发布包并完成配置（原 `v1.0.0` 亦保持可安装）。
+- **AGY 侧栏插件运行**：`agy-plugin` 作为 AGY Sidecar 运行时依赖可用的 Node.js 环境（`sidecar.json` 中配置为 `"command": "node"`）。
 - **备用源码构建**：仅在需要自行编译源码时才需要 Rust 工具链（`cargo`，Edition 2021）。编译时会通过 `build.rs` 将 `agy-plugin/` 前端资源直接内嵌进 `branchlearn` 单文件二进制中。
 - **目录清洁约束**：请勿在中央归档根（`archive_root`）或同步盘目录下放置源码仓库、`target/` 或 `node_modules/` 等构建缓存目录。
 
