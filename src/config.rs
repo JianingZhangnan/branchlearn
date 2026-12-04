@@ -9,6 +9,9 @@ use std::{
     env,
     path::{Component, Path, PathBuf},
 };
+#[cfg(windows)]
+#[path = "directory_access_windows.rs"]
+mod directory_access_windows;
 
 pub fn home_dir() -> PathBuf {
     env::var_os("USERPROFILE")
@@ -28,12 +31,20 @@ pub fn agy_home() -> PathBuf {
 }
 pub fn default_archive_root() -> String {
     if cfg!(windows) {
-        "D:/learn/Branchlearn".into()
+        let preferred = Path::new("D:/learn/Branchlearn");
+        if directory_writable(preferred) {
+            return preferred.to_string_lossy().into_owned();
+        }
+        let fallback = home_dir().join("Branchlearn");
+        if directory_writable(&fallback) {
+            return fallback.to_string_lossy().into_owned();
+        }
+        app_home().join("archive").to_string_lossy().into_owned()
     } else {
         app_home().join("archive").to_string_lossy().into_owned()
     }
 }
-fn expand_variables(input: &str) -> String {
+pub(crate) fn expand_variables(input: &str) -> String {
     let mut s = input.to_string();
     if s == "~" || s.starts_with("~/") || s.starts_with("~\\") {
         s = format!("{}{}", home_dir().display(), &s[1..]);
@@ -76,7 +87,7 @@ pub fn lexical_path(path: &Path) -> PathBuf {
     }
     out
 }
-fn physical_path(path: &Path) -> std::io::Result<PathBuf> {
+pub(crate) fn physical_path(path: &Path) -> std::io::Result<PathBuf> {
     let mut ancestor = if path.is_absolute() {
         path.to_path_buf()
     } else {
@@ -123,6 +134,51 @@ fn physical_path(path: &Path) -> std::io::Result<PathBuf> {
         }
     }
 }
+/// Read-only permission/type check, including missing suffixes and real aliases.
+/// In particular, default selection never writes a probe at a drive root.
+pub fn directory_writable(path: &Path) -> bool {
+    let Ok(mut ancestor) = physical_path(path) else {
+        return false;
+    };
+    loop {
+        match std::fs::metadata(&ancestor) {
+            Ok(meta) => {
+                if !meta.is_dir() {
+                    return false;
+                }
+                #[cfg(windows)]
+                {
+                    return directory_access_windows::writable(&ancestor).unwrap_or(false);
+                }
+                #[cfg(unix)]
+                {
+                    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+                    if meta.permissions().readonly() {
+                        return false;
+                    }
+                    unsafe extern "C" {
+                        fn access(path: *const std::ffi::c_char, mode: i32) -> i32;
+                    }
+                    return CString::new(ancestor.as_os_str().as_bytes())
+                        .is_ok_and(|p| unsafe { access(p.as_ptr(), 3) } == 0);
+                }
+                #[cfg(not(any(windows, unix)))]
+                {
+                    return true;
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if !ancestor.pop() {
+                    return false;
+                }
+            }
+            Err(_) => return false,
+        }
+    }
+}
+pub fn archive_gate(path: &Path) -> PathBuf {
+    path.with_extension("archive.lock")
+}
 fn path_spelling(path: &Path) -> String {
     let s = path
         .to_string_lossy()
@@ -138,6 +194,9 @@ fn path_spelling(path: &Path) -> String {
 }
 fn normalized(path: &Path) -> std::io::Result<String> {
     physical_path(path).map(|p| path_spelling(&p))
+}
+pub(crate) fn path_identity(path: &Path) -> std::io::Result<String> {
+    normalized(path)
 }
 pub fn path_under(path: &Path, parent: &Path) -> bool {
     match (normalized(path), normalized(parent)) {
@@ -162,6 +221,8 @@ pub fn vault_for(session: &Path, configured: &str) -> PathBuf {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, serde_json::Value>,
     pub archive_root: String,
     pub disabled_conversations: Vec<String>,
     pub enabled: bool,
@@ -181,6 +242,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            extra: BTreeMap::new(),
             archive_root: default_archive_root(),
             disabled_conversations: vec![],
             enabled: true,

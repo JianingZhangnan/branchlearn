@@ -6,6 +6,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { PaintDiagnostics, digest } from "./paint_diagnostics.mjs";
 import { NativeNavigation, nativeBinary } from "./native_navigation.mjs";
+import { ArchiveSettings } from "./archive_settings.mjs";
 
 const execute = promisify(execFile);
 const ID = /^[1-9]\d*(?:\.[1-9]\d*)*$/;
@@ -60,9 +61,9 @@ export class BranchTreeService {
       (existsSync(local) ? local : "branchlearn");
     this.run =
       run ||
-      (async (args, cwd) => {
+      (async (args, cwd, options = {}) => {
         try {
-          const { stdout } = await execute(this.binary, args, {
+          const command = execute(options.binary || this.binary, args, {
             cwd,
             env: {
               ...runtimeEnv(),
@@ -71,9 +72,14 @@ export class BranchTreeService {
                 : "0",
             },
             windowsHide: true,
-            timeout: 15000,
-            maxBuffer: 4 * 1024 * 1024,
+            timeout: options.timeout ?? 15000,
+            maxBuffer: options.maxBuffer || 4 * 1024 * 1024,
           });
+          if (options.stdin !== undefined) {
+            command.child.stdin.on("error", () => {});
+            command.child.stdin.end(options.stdin);
+          }
+          const { stdout } = await command;
           const result = JSON.parse(stdout);
           if (result.diagnosticCommit) {
             try {
@@ -92,6 +98,21 @@ export class BranchTreeService {
       });
     this.sessions = new Map();
     this.nativeNavigation = new NativeNavigation({ binary: nativeBinary(this.binary), env: runtimeEnv });
+    this.archive = new ArchiveSettings({ run: this.run, binary: this.binary, native: nativeBinary(this.binary), home: HOME });
+  }
+  archiveContext(data) {
+    const context = { ...data, conversationId: data?.conversationId || process.env.ANTIGRAVITY_CONVERSATION_ID };
+    validate(context);
+    return context;
+  }
+  async archiveSettings(data) { this.archiveContext(data); return this.archive.settings(); }
+  async archiveBrowse(data) { this.archiveContext(data); return this.archive.browse(); }
+  async archivePlan(data) { const context=this.archiveContext(data); return this.archive.plan(context,workspacePaths(context)); }
+  async archiveApply(data) {
+    const result=await this.archive.apply(this.archiveContext(data));
+    for (const session of this.sessions.values()) this.dispose(session);
+    this.sessions.clear();
+    return result;
   }
   async context(data) {
     validate(data);
@@ -416,6 +437,7 @@ export class BranchTreeService {
     for (const w of s.watchers) w.close();
   }
   async close() {
+    this.archive.close();
     for (const s of this.sessions.values()) this.dispose(s);
     this.sessions.clear();
     await this.nativeNavigation.close();

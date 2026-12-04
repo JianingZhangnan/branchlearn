@@ -4,8 +4,11 @@
 use anyhow::{ensure, Context, Result};
 #[path = "native_input.rs"]
 mod native_input;
+#[path = "native_picker_recovery.rs"]
+mod native_picker_recovery;
 use branchlearn::navigation::{self, SourceTarget, TimelineMapping};
 use native_input::InputMonitor;
+pub use native_picker_recovery::recover_picker_owner;
 use serde_json::{json, Value};
 use std::{
     cell::RefCell,
@@ -665,15 +668,18 @@ impl Guard {
         Ok(())
     }
 }
-fn wait<T>(
+fn wait<T>(uia: &Uia, guard: &mut Guard, seconds: u64, f: impl FnMut() -> Result<T>) -> Result<T> {
+    wait_for(uia, guard, Duration::from_secs(seconds), f)
+}
+fn wait_for<T>(
     uia: &Uia,
     guard: &mut Guard,
-    seconds: u64,
+    duration: Duration,
     mut f: impl FnMut() -> Result<T>,
 ) -> Result<T> {
     let start = Instant::now();
     let mut last = None;
-    while start.elapsed() < Duration::from_secs(seconds) {
+    while start.elapsed() < duration {
         guard.check(uia)?;
         let observation = f();
         guard.check(uia)?;
@@ -1351,6 +1357,7 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
     let mut layout = Layout::default();
     let mut phase = "source-conversation";
     let mut draft_before = None;
+    let mut native_turn_action = None;
     let mut result = (|| -> Result<Value> {
         emit(json!({"state":"progress","requestId":request,"phase":phase}))?;
         wait(&uia, &mut guard, 7, || uia.document(cid))?;
@@ -1389,17 +1396,55 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
             target.question_unique && navigation::normalize(&target.question).chars().count() >= 6;
         let already_positioned = source_visible(&uia, cid, &target.question)
             .is_ok_and(|p| p.exact_user_bubble && p.at_native_start);
-        let method = uia.invoke(cid, &label, &mut guard, false)?;
+        let mut method = uia.invoke(cid, &label, &mut guard, false)?;
+        native_turn_action = Some(json!({"ordinal":mapping.ordinal,"total":mapping.total,
+            "initialMethod":method,"centerFallback":false}));
         phase = "verify-position";
         emit(json!({"state":"progress","requestId":request,"phase":phase}))?;
-        wait(&uia, &mut guard, 7, || {
+        let mut verify = || {
             let proof = source_visible(&uia, cid, &target.question)?;
             ensure!(
                 live.saw(&label) || proof.exact_user_bubble && (proof.at_native_start || unique_full_question) && target_current(&uia,cid,&label)?,
                 "waiting for native announcement or selected target with exact user-bubble position"
             );
             Ok(proof)
-        })?;
+        };
+        let verify_started = Instant::now();
+        let direct_click = method == "verified-element-center";
+        let first_window = Duration::from_secs(if direct_click { 7 } else { 2 });
+        if let Err(initial_error) = wait_for(&uia, &mut guard, first_window, &mut verify) {
+            guard.check(&uia)?;
+            let remaining = Duration::from_secs(7).saturating_sub(verify_started.elapsed());
+            if direct_click || remaining.is_zero() {
+                return Err(initial_error);
+            }
+            // Chromium can expose a successful UIA pattern without moving the
+            // native pager. As with pane controls, retry ONCE via a freshly
+            // hit-tested semantic element, never fixed coordinates. Re-resolve
+            // the same source mapping and retain the original seven-second
+            // verification budget and every source/draft/cancellation check.
+            let (fresh_mapping, fresh_label) = turn_mapping(&uia, cid, &target)?;
+            ensure!(
+                fresh_mapping.ordinal == mapping.ordinal
+                    && fresh_mapping.total == mapping.total
+                    && fresh_label == label,
+                "native source mapping changed before retry"
+            );
+            ensure!(
+                uia.inputs(cid)?[0].1 == draft,
+                "composer changed before native turn retry"
+            );
+            if verify_started.elapsed() >= Duration::from_secs(7) {
+                return Err(initial_error);
+            }
+            native_turn_action.as_mut().unwrap()["initialProofError"] =
+                json!(initial_error.to_string());
+            let clicked = uia.click(cid, &label, &mut guard, false)?;
+            native_turn_action.as_mut().unwrap()["centerFallback"] = json!(true);
+            method = format!("{method}+{clicked}");
+            let remaining = Duration::from_secs(7).saturating_sub(verify_started.elapsed());
+            wait_for(&uia, &mut guard, remaining, &mut verify)?;
+        }
         // A first valid observation can arrive during smooth scroll/reflow.
         // Await consecutive actual samples with the original four-pixel bound.
         let stable = settled_source(&uia, &mut guard, cid, &target.question, 5, |proof| {
@@ -1478,5 +1523,6 @@ pub fn run(session: &Path, node_id: &str, owner: &str, request: &str) -> Result<
     };
     output["inputObservation"] = guard.input.snapshot();
     output["inputObservation"]["sourceProofSamples"] = json!(guard.source_observations);
+    output["inputObservation"]["nativeTurnAction"] = json!(native_turn_action);
     emit(output)
 }
