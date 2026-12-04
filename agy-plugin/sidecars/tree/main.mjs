@@ -57,6 +57,7 @@ for (const operation of [
   "navigationStatus",
   "navigationCancel",
   "diagnostics",
+  "archiveSettings", "archiveBrowse", "archivePlan", "archiveApply",
 ]) {
   app.api(
     `/api/branch/${operation}`,

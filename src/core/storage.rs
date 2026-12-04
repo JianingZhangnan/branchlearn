@@ -23,6 +23,12 @@ pub struct FileLock {
 }
 impl FileLock {
     pub fn acquire(path: &Path) -> Result<Self> {
+        Self::acquire_mode(path, false)
+    }
+    pub fn acquire_shared(path: &Path) -> Result<Self> {
+        Self::acquire_mode(path, true)
+    }
+    fn acquire_mode(path: &Path, shared: bool) -> Result<Self> {
         if let Some(p) = path.parent() {
             fs::create_dir_all(p)?;
         }
@@ -34,7 +40,11 @@ impl FileLock {
             .open(path)?;
         let start = Instant::now();
         loop {
-            match f.try_lock_exclusive() {
+            match if shared {
+                FileExt::try_lock_shared(&f)
+            } else {
+                f.try_lock_exclusive()
+            } {
                 Ok(()) => return Ok(Self { _file: f }),
                 Err(e)
                     if e.kind() == std::io::ErrorKind::WouldBlock
@@ -51,14 +61,22 @@ impl FileLock {
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     let parent = path.parent().context("atomic target has no parent")?;
     fs::create_dir_all(parent)?;
+    // Use a physical parent for both sides of publication. On Windows this
+    // also supplies the extended-length spelling needed by MoveFileEx.
+    let parent = parent
+        .canonicalize()
+        .context("resolve atomic write parent")?;
+    let destination = parent.join(path.file_name().context("atomic target filename")?);
     let mut temp = tempfile::Builder::new()
         .prefix(".tmp.")
-        .tempfile_in(parent)?;
+        .tempfile_in(&parent)?;
     temp.write_all(bytes)?;
     temp.as_file().sync_all()?;
-    temp.persist(path).map_err(|e| e.error)?;
+    temp.persist(&destination)
+        .map_err(|e| e.error)
+        .context("publish atomic write")?;
     #[cfg(unix)]
-    File::open(parent)?.sync_all()?;
+    File::open(&parent)?.sync_all()?;
     Ok(())
 }
 #[derive(Serialize, Deserialize)]

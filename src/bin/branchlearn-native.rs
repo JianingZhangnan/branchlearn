@@ -2,6 +2,9 @@ use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
 #[cfg(windows)]
+#[path = "../native_picker.rs"]
+mod native_picker;
+#[cfg(windows)]
 #[path = "../native_windows.rs"]
 mod native_windows;
 
@@ -13,6 +16,11 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Native Windows directory dialog; does not initialize navigation/UIA.
+    PickFolder {
+        #[arg(long)]
+        initial: Option<PathBuf>,
+    },
     /// Read-only, scoped to one explicitly selected AGY window.
     Probe {
         #[arg(long)]
@@ -32,6 +40,7 @@ fn main() {
     let cli = Cli::parse();
     #[cfg(windows)]
     let result = match cli.command {
+        Command::PickFolder { initial } => native_picker::pick(initial.as_deref()),
         Command::Probe { hwnd } => native_windows::probe(hwnd),
         Command::Run {
             session_dir,

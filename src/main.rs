@@ -96,6 +96,12 @@ enum Command {
 }
 #[derive(Subcommand)]
 enum ArchiveCommand {
+    Settings,
+    Preview {
+        root: PathBuf,
+        #[arg(long)]
+        workspace: Vec<PathBuf>,
+    },
     Configure {
         root: PathBuf,
     },
@@ -137,6 +143,21 @@ fn run(cli: Cli) -> Result<()> {
     }
     let cwd = std::env::current_dir()?;
     let (mut c, config_path) = config::load_config(&cwd)?;
+    let _archive_gate = if matches!(
+        &cli.command,
+        Command::Import { .. }
+            | Command::Bind { .. }
+            | Command::Rename { .. }
+            | Command::Sync { .. }
+            | Command::RebuildIndex { .. }
+            | Command::OpenNote { .. }
+    ) {
+        let gate = storage::FileLock::acquire_shared(&config::archive_gate(&config_path))?;
+        c = config::load_config(&cwd)?.0;
+        Some(gate)
+    } else {
+        None
+    };
     let mut output = match cli.command {
         Command::Hook => unreachable!(),
         Command::Import {
@@ -226,14 +247,15 @@ fn run(cli: Cli) -> Result<()> {
             node_id,
             new_title,
         } => {
-            json!({"filePath":engine::rename_node(&config::lexical_path(&session_dir),&node_id,&new_title)?})
+            let session_dir = c.central_target(&session_dir.to_string_lossy())?;
+            json!({"filePath":engine::rename_node(&session_dir,&node_id,&new_title)?})
         }
         Command::Sync { session_dir } => serde_json::to_value(engine::sync_session(
-            &config::lexical_path(&session_dir),
+            &c.central_target(&session_dir.to_string_lossy())?,
             &c,
         )?)?,
         Command::RebuildIndex { session_dir } => {
-            engine::rebuild_index(&config::lexical_path(&session_dir))?;
+            engine::rebuild_index(&c.central_target(&session_dir.to_string_lossy())?)?;
             json!({"rebuilt":true})
         }
         Command::Install {
@@ -271,17 +293,18 @@ fn run(cli: Cli) -> Result<()> {
             json!({"bound":target.is_some(),"sessionDir":target,"suggestedDir":suggested,"archiveRoot":c.archive_root_path(),"migrationRequired":migration_required,"disabled":c.disabled_conversations.contains(&conversation_id),"configPath":config_path})
         }
         Command::Archive { command } => match command {
+            ArchiveCommand::Settings => archive::settings(&config_path)?,
+            ArchiveCommand::Preview { root, workspace } => {
+                let plan = archive::plan_scoped(&config_path, Some(&root), &workspace)?;
+                json!({"summary":archive::summary(&plan),"plan":plan})
+            }
             ArchiveCommand::Configure { root } => {
-                let root = config::lexical_path(&root);
-                // Existing archives must pass migration before changing roots.
-                if !c.conversation_bindings.is_empty() && root != c.archive_root_path() {
+                let plan = archive::plan(&config_path, Some(&root))?;
+                if !plan.sessions.is_empty() {
                     bail!("use archive migrate-plan/apply to change an archive root with bindings");
                 }
-                config::update_config(&config_path, |c| {
-                    c.archive_root = root.to_string_lossy().into_owned();
-                    Ok(())
-                })?;
-                json!({"archiveRoot":root,"configured":true})
+                archive::apply(&plan, &config::app_home().join("backups"), &config_path)?;
+                json!({"archiveRoot":plan.archive_root,"configured":true})
             }
             ArchiveCommand::MigratePlan { out, archive_root } => {
                 let plan = archive::plan(&config_path, archive_root.as_deref())?;
@@ -292,7 +315,14 @@ fn run(cli: Cli) -> Result<()> {
                 json!({"plan":out,"planId":plan.plan_id,"sessions":plan.sessions.len(),"sourcesRetained":true})
             }
             ArchiveCommand::MigrateApply { plan, backup_dir } => {
-                let plan: archive::MigrationPlan = serde_json::from_slice(&std::fs::read(plan)?)?;
+                let bytes = if plan == std::path::Path::new("-") {
+                    let mut b = Vec::new();
+                    io::stdin().read_to_end(&mut b)?;
+                    b
+                } else {
+                    std::fs::read(plan)?
+                };
+                let plan: archive::MigrationPlan = serde_json::from_slice(&bytes)?;
                 archive::apply(&plan, &backup_dir, &config_path)?
             }
         },

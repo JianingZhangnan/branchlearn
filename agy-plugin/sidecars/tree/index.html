@@ -27,6 +27,7 @@
         <form id="bind-form">
           <button type="submit" class="primary">开启并导入已有轮次</button>
         </form>
+        <button id="settings-empty" class="quiet" type="button">设置</button>
       </section>
       <main id="bound" hidden>
         <div class="topic">
@@ -35,6 +36,7 @@
           ><button id="unbind" class="quiet" title="解除当前会话绑定，保留笔记">
             解除绑定
           </button>
+          <button id="settings-bound" class="quiet" type="button">设置</button>
         </div>
         <section
           class="canvas-shell"
@@ -78,6 +80,24 @@
           </div>
         </section>
       </main>
+      <dialog id="archive-settings" aria-labelledby="archive-settings-title">
+        <form id="archive-settings-form">
+          <h2 id="archive-settings-title">归档位置</h2>
+          <p id="archive-current"></p>
+          <label for="archive-root">归档文件夹</label>
+          <div class="archive-path-row">
+            <input id="archive-root" type="text" autocomplete="off" spellcheck="false" placeholder="输入绝对文件夹路径" />
+            <button id="archive-browse" type="button">浏览…</button>
+          </div>
+          <p id="archive-platform" class="archive-hint" hidden>当前平台请直接输入或粘贴绝对文件夹路径。</p>
+          <p id="archive-preview" role="status" aria-live="polite"></p>
+          <p id="archive-error" role="alert" hidden></p>
+          <div class="archive-dialog-actions">
+            <button id="archive-cancel" type="button">取消</button>
+            <button id="archive-save" type="submit" class="primary" disabled>保存</button>
+          </div>
+        </form>
+      </dialog>
       <div id="error" role="alert" hidden></div>
     </div>
   </body>

@@ -27,6 +27,8 @@
   let navigationGeneration = 0,
     navigationDestination = "";
   let activeNativeRequest = null;
+  let settingsGeneration = 0, settingsPlan = null, settingsSaving = false, settingsTimer;
+  let lastSdkConversation = "";
   const paintDiagnostics = new window.BranchLearnPaintDiagnostics(
     (data) => api("diagnostics", data),
     () => activeDiagnostic,
@@ -44,7 +46,7 @@
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        conversationId: conversation,
+        conversationId: conversation || current() || lastSdkConversation,
         workspacePaths: workspaces,
         ...data,
       }),
@@ -272,6 +274,98 @@
   $("import-history").addEventListener("click", () =>
     mutate("bind", { importExisting: true }),
   );
+  const settingsDialog = $("archive-settings");
+  function settingsError(e) {
+    $("archive-error").textContent = e.message;
+    $("archive-error").hidden = false;
+  }
+  async function previewArchive() {
+    clearTimeout(settingsTimer);
+    const generation = ++settingsGeneration;
+    settingsPlan = null;
+    $("archive-save").disabled = true;
+    $("archive-error").hidden = true;
+    $("archive-preview").textContent = "正在检查归档位置…";
+    try {
+      const plan = await api("archivePlan", { archiveRoot: $("archive-root").value.trim() });
+      if (generation !== settingsGeneration || !settingsDialog.open) return;
+      settingsPlan = plan;
+      $("archive-save").textContent = plan.needsMigration ? "迁移并保存" : "保存";
+      $("archive-preview").textContent = plan.needsMigration
+        ? `将迁移 ${plan.sessionsCount} 个会话、${plan.notesCount} 篇笔记（共 ${plan.filesCount} 个文件）至 ${plan.destinationPreview}。原文件保留。`
+        : `保存至 ${plan.destinationPreview}。现有归档无需移动。`;
+      $("archive-save").disabled = false;
+    } catch (e) { if (generation === settingsGeneration && settingsDialog.open) {
+      $("archive-preview").textContent = ""; settingsError(e);
+      $("archive-save").textContent = "重新预览"; $("archive-save").disabled = false;
+    } }
+  }
+  async function openArchiveSettings() {
+    if (settingsDialog.open) return;
+    settingsDialog.showModal();
+    const generation = ++settingsGeneration;
+    $("archive-error").hidden = true;
+    $("archive-current").textContent = "正在读取当前归档位置…";
+    $("archive-root").value = "";
+    $("archive-save").disabled = true;
+    $("archive-save").textContent = "保存";
+    $("archive-preview").textContent = "";
+    settingsPlan = null;
+    try {
+      const settings = await api("archiveSettings");
+      if (generation !== settingsGeneration || !settingsDialog.open) return;
+      $("archive-current").textContent = `${settings.configured ? "当前" : "默认"}：${settings.archiveRoot}`;
+      $("archive-root").value = settings.archiveRoot;
+      $("archive-browse").hidden = !settings.nativePickerAvailable;
+      $("archive-platform").hidden = settings.nativePickerAvailable;
+      await previewArchive();
+    } catch (e) { if (settingsDialog.open) settingsError(e); }
+  }
+  function cancelArchiveSettings() {
+    if (settingsSaving) return;
+    clearTimeout(settingsTimer); ++settingsGeneration; settingsPlan = null; settingsDialog.close();
+  }
+  $("settings-bound").addEventListener("click", openArchiveSettings);
+  $("settings-empty").addEventListener("click", openArchiveSettings);
+  $("archive-cancel").addEventListener("click", cancelArchiveSettings);
+  settingsDialog.addEventListener("cancel", (e) => { e.preventDefault(); cancelArchiveSettings(); });
+  $("archive-root").addEventListener("input", () => {
+    ++settingsGeneration; settingsPlan = null; $("archive-save").disabled = true;
+    clearTimeout(settingsTimer); settingsTimer = setTimeout(previewArchive, 350);
+  });
+  $("archive-browse").addEventListener("click", async () => {
+    $("archive-browse").disabled = true;
+    try {
+      const selected = await api("archiveBrowse");
+      if (!selected.cancelled && selected.path && settingsDialog.open) {
+        $("archive-root").value = selected.path;
+        await previewArchive();
+      }
+    } catch (e) { settingsError(e); }
+    finally { $("archive-browse").disabled = false; }
+  });
+  $("archive-settings-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (settingsSaving) return;
+    if (!settingsPlan) { await previewArchive(); return; }
+    if (Date.now() >= settingsPlan.expiresAt) { await previewArchive(); return; }
+    settingsSaving = true;
+    for (const id of ["archive-save", "archive-cancel", "archive-root", "archive-browse"]) $(id).disabled = true;
+    $("archive-preview").textContent = settingsPlan.needsMigration ? "正在备份、校验并迁移，请稍候…" : "正在保存…";
+    try {
+      await api("archiveApply", { planId: settingsPlan.planId });
+      settingsDialog.close(); ++settingsGeneration; settingsPlan = null;
+      revision = null; lastBound = null;
+      $("error").hidden = true;
+    } catch (e) {
+      settingsPlan = null; settingsError(e); $("archive-preview").textContent = "请重新预览后再确认。";
+      $("archive-save").textContent = "重新预览";
+    } finally {
+      settingsSaving = false;
+      for (const id of ["archive-cancel", "archive-root", "archive-browse"]) $(id).disabled = false;
+      if (settingsDialog.open) $("archive-save").disabled = false;
+    }
+  });
   $("node-name").addEventListener("input", () => {
     editingNode = selected;
   });
@@ -299,9 +393,11 @@
   async function poll() {
     try {
       const now = current();
+      if (now) lastSdkConversation = now;
       if (now !== conversation) {
         if (now !== navigationDestination) ++navigationGeneration;
         conversation = now;
+        if (settingsDialog.open && !settingsSaving) previewArchive();
         revision = null;
         selected = "";
         editingNode = "";
@@ -313,7 +409,7 @@
         activeDiagnostic = null;
       }
       if (!conversation) {
-        $("empty").hidden = true;
+        $("empty").hidden = false;
         $("bound").hidden = true;
         return;
       }

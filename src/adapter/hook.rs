@@ -86,6 +86,19 @@ pub fn run_json(json: &str) -> Result<()> {
     };
     let (mut c, path) = config::load_config(&cwd)?;
     storage::trace_timing("hook_config", timing);
+    // Unbound/default-only reads stay completely non-mutating. Once activated,
+    // serialize routing selection with archive relocation and reload after wait.
+    if !c
+        .allowed_termination_reasons
+        .contains(&input.termination_reason)
+        || (!input.hook_event_name.is_empty() && input.hook_event_name != "Stop")
+        || c.route(&input.conversation_id, &cwd, &input.workspace_paths)
+            .is_none()
+    {
+        return Ok(());
+    }
+    let _routing_gate = storage::FileLock::acquire_shared(&config::archive_gate(&path))?;
+    c = config::load_config(&cwd)?.0;
     if c.enabled
         && !input.conversation_id.is_empty()
         && (input.hook_event_name.is_empty() || input.hook_event_name == "Stop")

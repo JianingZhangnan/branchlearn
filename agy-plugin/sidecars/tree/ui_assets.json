@@ -13,6 +13,7 @@
     "native_navigation.mjs",
     "paint_diagnostics.mjs",
     "ui_version.mjs",
-    "package.json"
+    "package.json",
+    "archive_settings.mjs"
   ]
 }
