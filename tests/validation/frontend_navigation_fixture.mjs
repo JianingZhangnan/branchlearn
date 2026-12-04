@@ -14,7 +14,7 @@ async function start(options={}) {
   let nextTimer=0,callbacks;
   const ids=new Set([...fs.readFileSync(appFile.replace(/app\.js$/,'index.html'),'utf8').matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]));
   const el=id=>{if(!ids.has(id))return null;if(!elements.has(id))elements.set(id,{id,hidden:true,textContent:'',value:'',dataset:{},
-    listeners:{},attributes:{},getAttribute(k){return this.attributes[k]??null;},
+    listeners:{},attributes:{},open:false,showModal(){this.open=true;},close(){this.open=false;},getAttribute(k){return this.attributes[k]??null;},
     setAttribute(k,v){this.attributes[k]=v;},removeAttribute(k){delete this.attributes[k];},
     addEventListener(name,fn){this.listeners[name]=fn;}});return elements.get(id);};
   class Graph {constructor(_,select,open){callbacks={select,open};}select(){}render(){}reset(){}focus(){}fit(){}zoom(){}}
@@ -37,7 +37,52 @@ async function start(options={}) {
   return {el,timers,requests,calls,switches,sidecar,get callbacks(){return callbacks;}};
 }
 
-if(scenario.startsWith('native_')) {
+if(scenario.startsWith('settings_')) {
+  const browse=deferred();
+  const f=await start({api:async(route,body)=>{
+    if(route.endsWith('/archiveSettings')) return {archiveRoot:'/original/root',configured:true,nativePickerAvailable:true};
+    if(route.endsWith('/archivePlan')) return {needsMigration:true,sessionsCount:2,notesCount:4,filesCount:9,
+      destinationPreview:body.archiveRoot,planId:'synthetic-token',expiresAt:Date.now()+300000};
+    if(route.endsWith('/archiveBrowse')) return browse.promise;
+    return {};
+  }});
+  const dialog=f.el('archive-settings'),input=f.el('archive-root');
+  await f.el('settings-bound').listeners.click();
+  assert.equal(dialog.open,true);
+  assert.equal(input.value,'/original/root');
+  assert.match(f.el('archive-preview').textContent,/2.*4.*9/);
+  if(scenario==='settings_manual_cancel') {
+    input.value='/new/typed';f.el('archive-root').listeners.input();
+    f.el('archive-cancel').listeners.click();
+    assert.equal(dialog.open,false);
+    assert(!f.requests.some(r=>r.route.endsWith('/archiveApply')));
+  } else {
+    if(scenario==='settings_preview_during_browse') {
+      input.value='/manual/input-before-browse';f.el('archive-root').listeners.input();
+    }
+    const pending=f.el('archive-browse').listeners.click();await settle();
+    if(scenario==='settings_preview_during_browse') {
+      // A preview already queued by manual input may complete while the native
+      // picker is open; no new user input, dialog or conversation change occurs.
+      const previewTimer=[...f.timers.values()].find(t=>t.delay===350);
+      assert(previewTimer);
+      await previewTimer.fn();
+      browse.resolve({cancelled:false,path:'/valid/picker-selection'});await pending;
+      assert.equal(input.value,'/valid/picker-selection');
+    } else {
+    if(scenario==='settings_old_browse_after_reopen') {
+      f.el('archive-cancel').listeners.click();
+      await f.el('settings-bound').listeners.click();
+    } else if(scenario==='settings_old_browse_after_cid_change') {
+      f.sidecar.conversationId='another-current-conversation';
+    } else throw Error('Unknown settings scenario');
+    input.value='/latest/user-input';f.el('archive-root').listeners.input();
+    browse.resolve({cancelled:false,path:'/obsolete/picker-selection'});await pending;
+    assert.equal(input.value,'/latest/user-input','Late native result must preserve newer dialog/CID/input');
+    }
+    assert(!f.requests.some(r=>r.route.endsWith('/archiveApply')));
+  }
+} else if(scenario.startsWith('native_')) {
   let f;
   const source={...target(),navigation:{nativeHelperAvailable:true}};
   const r={ok:true,receipt:'native-uia-source-visible',requestId:'11'.repeat(16),
