@@ -238,15 +238,19 @@ pub fn plan_scoped(
         let relative = config::physical_path(&c.archive_root_path())
             .ok()
             .and_then(|old| source.strip_prefix(old).ok().map(Path::to_path_buf));
-        let central_parts = relative.as_ref().filter(|p| {
+        let central_parts = relative.as_ref().and_then(|p| {
             let parts: Vec<_> = p.components().collect();
-            parts.len() == 3
-                && parts[0].as_os_str() == "projects"
-                && parts[2]
+            // A legitimate ancestor no-op leaves the old central root as a
+            // prefix. Preserve the same projects/key/session suffix on later
+            // moves so retained originals still participate in collision checks.
+            (parts.len() >= 3
+                && parts[parts.len() - 3].as_os_str() == "projects"
+                && parts[parts.len() - 1]
                     .as_os_str()
                     .to_string_lossy()
                     .starts_with("session-")
-                && parts.iter().all(|p| matches!(p, Component::Normal(_)))
+                && parts.iter().all(|p| matches!(p, Component::Normal(_))))
+            .then(|| parts[parts.len() - 3..].iter().collect::<PathBuf>())
         });
         let (project_key, project_identity, destination) = if let Some(relative) = central_parts {
             let key = relative
@@ -298,7 +302,11 @@ pub fn plan_scoped(
             sessions.push(session)
         }
     }
+    let mut destinations = BTreeSet::new();
     for s in &sessions {
+        if !destinations.insert(config::path_identity(&s.destination)?) {
+            bail!("multiple source sessions map to the same central destination");
+        }
         let mut desired = c.clone();
         desired.archive_root = archive_root.to_string_lossy().into_owned();
         desired.central_target(&s.destination.to_string_lossy())?;
