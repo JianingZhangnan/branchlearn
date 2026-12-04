@@ -57,7 +57,19 @@ if(scenario.startsWith('settings_')) {
     assert.equal(dialog.open,false);
     assert(!f.requests.some(r=>r.route.endsWith('/archiveApply')));
   } else {
+    if(scenario==='settings_preview_during_browse') {
+      input.value='/manual/input-before-browse';f.el('archive-root').listeners.input();
+    }
     const pending=f.el('archive-browse').listeners.click();await settle();
+    if(scenario==='settings_preview_during_browse') {
+      // A preview already queued by manual input may complete while the native
+      // picker is open; no new user input, dialog or conversation change occurs.
+      const previewTimer=[...f.timers.values()].find(t=>t.delay===350);
+      assert(previewTimer);
+      await previewTimer.fn();
+      browse.resolve({cancelled:false,path:'/valid/picker-selection'});await pending;
+      assert.equal(input.value,'/valid/picker-selection');
+    } else {
     if(scenario==='settings_old_browse_after_reopen') {
       f.el('archive-cancel').listeners.click();
       await f.el('settings-bound').listeners.click();
@@ -67,6 +79,7 @@ if(scenario.startsWith('settings_')) {
     input.value='/latest/user-input';f.el('archive-root').listeners.input();
     browse.resolve({cancelled:false,path:'/obsolete/picker-selection'});await pending;
     assert.equal(input.value,'/latest/user-input','Late native result must preserve newer dialog/CID/input');
+    }
     assert(!f.requests.some(r=>r.route.endsWith('/archiveApply')));
   }
 } else if(scenario.startsWith('native_')) {

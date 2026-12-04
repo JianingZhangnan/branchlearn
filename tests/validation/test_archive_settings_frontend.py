@@ -24,3 +24,6 @@ class ArchiveSettingsFrontend(unittest.TestCase):
 
     def test_late_native_result_cannot_refill_after_current_conversation_changes(self):
         self.scenario('settings_old_browse_after_cid_change')
+
+    def test_existing_debounce_preview_does_not_discard_valid_picker_selection(self):
+        self.scenario('settings_preview_during_browse')
