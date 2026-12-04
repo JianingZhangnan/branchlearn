@@ -16,13 +16,55 @@
 
 ### 1.1 前置说明
 
-- **源码构建**：需要 Rust 工具链（`cargo`，Edition 2021）。编译时会通过 `build.rs` 将 `agy-plugin/` 前端资源直接内嵌进 `branchlearn` 单文件二进制中。
-- **AGY 侧栏插件运行**：`agy-plugin` 作为 AGY Sidecar 运行时依赖 Node.js（`sidecar.json` 中配置为 `"command": "node"`）。
+- **日常一键安装（无需 Rust / Python）**：仅需本机已安装兼容版本的 Antigravity（AGY），即可通过下方一条命令自动拉取 [GitHub Releases (`v1.0.0`)](https://github.com/JianingZhangnan/branchlearn/releases/tag/v1.0.0) 四平台发布包并完成配置。
+- **AGY 侧栏插件运行**：`agy-plugin` 作为 AGY Sidecar 运行时依赖宿主 Node.js 环境（`sidecar.json` 中配置为 `"command": "node"`）。
+- **备用源码构建**：仅在需要自行编译源码时才需要 Rust 工具链（`cargo`，Edition 2021）。编译时会通过 `build.rs` 将 `agy-plugin/` 前端资源直接内嵌进 `branchlearn` 单文件二进制中。
 - **目录清洁约束**：请勿在中央归档根（`archive_root`）或同步盘目录下放置源码仓库、`target/` 或 `node_modules/` 等构建缓存目录。
 
-### 1.2 从源码构建并安装（当前推荐方式）
+### 1.2 一键安装正式发布包（推荐，无需 Rust）
 
-在包含 `Cargo.toml` 的源码根目录执行发布构建：
+仓库中的 `scripts/install.ps1` 与 `scripts/install.sh` 会从 [GitHub Releases](https://github.com/JianingZhangnan/branchlearn/releases) 拉取对应平台发布包（Windows x64、macOS ARM/x64、Linux x64）与 `SHA256SUMS` 校验、解压到 `~/.branchlearn/bin/`、更新用户 `PATH` 并自动调用 `branchlearn install`：
+
+- **Windows (PowerShell 5.1 / 7+)**：
+  ```powershell
+  irm https://raw.githubusercontent.com/JianingZhangnan/branchlearn/main/scripts/install.ps1 | iex
+  ```
+- **macOS / Linux (`sh`)**：
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/JianingZhangnan/branchlearn/main/scripts/install.sh | sh
+  ```
+
+> 提示：可通过环境变量 `BRANCHLEARN_VERSION=v1.0.0` 指定安装版本 Tag；Windows 发布包同时包含 `branchlearn.exe` 与 `branchlearn-native.exe`。安装完成后，请在 AGY 中从**插件 / 侧栏菜单**开启 **“对话树”** 视图（也可运行 `branchlearn doctor` 自检）。
+
+`branchlearn install` 会自动执行以下配置：
+1. 检查 `~/.gemini/config/plugins/` 下是否已有其它名称或 `displayName` 包含 `conversation-tree`、`quote-tree`、`branchlearn` 或 `对话树` 的冲突目录；若发现重复插件会拒绝安装（确保 AGY 内仅存在唯一的对话树插件）。
+2. 为侧栏资源计算内容版本 `uiVersion`（16 位哈希），将其写入 `sidecars/tree/sidecar.json` 的内容版本路径 `/ui/<uiVersion>/`，并原子替换部署至 `~/.gemini/config/plugins/conversation-tree/`（亦可通过 `--plugin-source <PATH>` 指定本地插件目录）。
+3. 读取或创建 `~/.gemini/config/hooks.json`，写入 `branchlearn` 的 `Stop` Hook 配置。当 `~/.branchlearn/bin/branchlearn`（Windows 为 `~/.branchlearn/bin/branchlearn.exe`）存在时，`command` 会自动写入该路径（如 `"~/.branchlearn/bin/branchlearn hook"`），否则写入 `"branchlearn hook"`；同时会确保持久化全局配置中的 `archive_root`。
+   ```json
+   {
+     "branchlearn": {
+       "enabled": true,
+       "Stop": [
+         {
+           "type": "command",
+           "command": "~/.branchlearn/bin/branchlearn hook",
+           "timeout": 10
+         }
+       ]
+     }
+   }
+   ```
+   若回退写入 `"branchlearn hook"`，请确保 `branchlearn` 所在目录位于系统/用户 `PATH` 中。
+
+如需在测试或隔离环境中安装到指定位置，可使用可选参数：
+
+```bash
+branchlearn install --plugin-dir /path/to/plugin --hooks-file /path/to/hooks.json [--plugin-source /path/to/agy-plugin]
+```
+
+### 1.3 从源码构建并安装（备用）
+
+若不直接使用 Release 预编译包，可在包含 `Cargo.toml` 的源码根目录执行发布构建：
 
 ```bash
 cargo build --release --locked
@@ -51,52 +93,7 @@ cargo build --release --locked
   export PATH="$HOME/.branchlearn/bin:$PATH"
   ```
 
-随后执行安装命令，自动部署 AGY `Stop` Hook 与侧栏对话树插件：
-
-```bash
-branchlearn install
-```
-
-`branchlearn install` 会执行以下操作：
-1. 检查 `~/.gemini/config/plugins/` 下是否已有其它名称或 `displayName` 包含 `conversation-tree`、`quote-tree`、`branchlearn` 或 `对话树` 的冲突目录；若发现重复插件会拒绝安装（确保 AGY 内仅存在唯一的对话树插件）。
-2. 为侧栏资源计算内容版本 `uiVersion`（16 位哈希），将其写入 `sidecars/tree/sidecar.json` 的内容版本路径 `/ui/<uiVersion>/`，并原子替换部署至 `~/.gemini/config/plugins/conversation-tree/`（亦可通过 `--plugin-source <PATH>` 指定本地插件目录）。
-3. 读取或创建 `~/.gemini/config/hooks.json`，写入 `branchlearn` 的 `Stop` Hook 配置。当 `~/.branchlearn/bin/branchlearn`（Windows 为 `~/.branchlearn/bin/branchlearn.exe`）存在时，`command` 会自动写入该路径（如 `"~/.branchlearn/bin/branchlearn hook"`），否则写入 `"branchlearn hook"`；同时会确保持久化全局配置中的 `archive_root`。
-   ```json
-   {
-     "branchlearn": {
-       "enabled": true,
-       "Stop": [
-         {
-           "type": "command",
-           "command": "~/.branchlearn/bin/branchlearn hook",
-           "timeout": 10
-         }
-       ]
-     }
-   }
-   ```
-   若回退写入 `"branchlearn hook"`，请确保 `branchlearn` 所在目录位于系统/用户 `PATH` 中。
-
-如需在测试或隔离环境中安装到指定位置，可使用可选参数：
-
-```bash
-branchlearn install --plugin-dir /path/to/plugin --hooks-file /path/to/hooks.json [--plugin-source /path/to/agy-plugin]
-```
-
-### 1.3 一键安装脚本（v1.0.0 发布包）
-
-仓库中的 `scripts/install.ps1` 与 `scripts/install.sh` 支持从 GitHub Releases 拉取对应平台的 `v1.0.0` 预编译包与 `SHA256SUMS` 校验、解压到 `~/.branchlearn/bin/`、更新 `PATH` 并调用 `branchlearn install`（亦可通过第 1.2 节源码构建安装）：
-
-- Windows：
-  ```powershell
-  irm https://raw.githubusercontent.com/JianingZhangnan/branchlearn/main/scripts/install.ps1 | iex
-  ```
-- macOS / Linux：
-  ```sh
-  curl -fsSL https://raw.githubusercontent.com/JianingZhangnan/branchlearn/main/scripts/install.sh | sh
-  ```
-
-> 提示：可通过环境变量 `BRANCHLEARN_VERSION=v1.0.0` 指定安装版本 Tag。
+随后执行 `branchlearn install` 与 `branchlearn doctor` 完成部署和自检。
 
 ### 1.4 升级插件与重启 Sidecar
 
