@@ -33,7 +33,7 @@ class ArchiveSettingsMigration(CentralArchive):
         self.container = self.root / 'c'
         self.vault = self.container / '旧 A 100%'
         self.vault.mkdir(parents=True)
-        self.configure(archive_root=str(self.vault), vault_root=str(self.vault),
+        self.configure(archive_root=str(self.vault), vault_root='',
                        conversation_bindings={}, workspace_allowlist=['synthetic-allowlist'])
         self.alias_cid = CID[:-1] + '3'
         self.paused_cid = CID[:-1] + '2'
@@ -153,6 +153,50 @@ class ArchiveSettingsMigration(CentralArchive):
             note=self.sources[CID]/'1.md'
             note.write_bytes(note.read_bytes()+b'\n![[assets/new-user-image.png]]\n')
         self.assert_source_drift_rejected(mutate)
+
+    def test_config_drift_after_plan_retains_new_binding_and_user_settings(self):
+        receipt,_=self.make_plan(self.destination_root)
+        config=json.loads(self.config.read_text(encoding='utf8'))
+        config['conversation_bindings']['later-bound-conversation']=str(self.sources[CID])
+        config['unrelated_extension']={'later user setting':True}
+        self.config.write_text(json.dumps(config),encoding='utf8')
+        current=self.config.read_bytes()
+        result=self.apply(receipt,check=False)
+        self.assertNotEqual(result.returncode,0)
+        self.assertEqual(self.config.read_bytes(),current)
+        self.assertFalse(self.destination_root.exists())
+        self.assert_sources_unchanged()
+
+    def test_destination_alias_retarget_after_preview_refuses_old_plan(self):
+        first=self.container/'physical-first'
+        second=self.container/'physical-second'
+        first.mkdir();second.mkdir()
+        alias=self.container/'retargetable-root'
+        self.directory_alias(alias,first)
+        receipt,_=self.make_plan(alias)
+        # Remove only our fixture's junction/symlink, retaining both targets.
+        if os.name=='nt':
+            alias.rmdir()
+        else:
+            alias.unlink()
+        self.directory_alias(alias,second)
+        result=self.apply(receipt,check=False)
+        self.assertNotEqual(result.returncode,0)
+        self.assertEqual(list(first.iterdir()),[])
+        self.assertEqual(list(second.iterdir()),[])
+        self.assertEqual(self.config.read_bytes(),self.before_config)
+        self.assert_sources_unchanged()
+
+    def test_unbound_hook_remains_zero_write_after_migration(self):
+        receipt,_=self.make_plan(self.destination_root)
+        self.apply(receipt)
+        config=self.config.read_bytes()
+        old=all_bytes(self.vault)
+        new=all_bytes(self.destination_root)
+        self.hook(conversationId='unenabled-development-chat')
+        self.assertEqual(self.config.read_bytes(),config)
+        self.assertEqual(all_bytes(self.vault),old)
+        self.assertEqual(all_bytes(self.destination_root),new)
 
     def test_return_to_retained_modified_destination_refuses_overwrite(self):
         receipt,_=self.make_plan(self.destination_root)

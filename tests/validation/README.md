@@ -49,8 +49,9 @@ AGY navigation. Actual central-vault registration and visible renamed-file conte
 are separate UI gates. Historical sampled navigation passes are superseded by the
 user's whole-tree failure and do not satisfy this matrix.
 
-The current suite discovers 168 Python tests plus 12 Rust tests (5 producer and 7 input policy). Hosted
-CI explicitly skips 22 installed-SDK tests (14 SidecarHttp + 8 DiagnosticHttp);
+The current suite discovers 205 Python tests plus 12 Rust tests (5 producer and 7 input policy). Hosted
+CI explicitly skips 30 installed-SDK tests (14 SidecarHttp + 8 DiagnosticHttp +
+8 ArchiveSettingsHttp), plus platform-specific Windows permission cases on Unix;
 those must run locally. Counts describe coverage, not a passing result: consult
 the exact-head run and private acceptance report for failures and real-app gates.
 Five synthetic offline-candidate tests check strict compression streams and
@@ -83,6 +84,23 @@ supersede serialization and exit/close boundaries. They never start a real helpe
 The real-app checklist is separate from automated results: CLI success does not
 establish CUA acceptance. Record exact implementation head, binary SHA-256, command,
 exit status, counts, timings, and private evidence location for every release review.
+
+Spec07 adds 37 independent settings contracts: 14 migration/permission cases,
+5 first-configuration cases, 7 token lifecycle cases, 8 authenticated SDK cases,
+and 3 deferred frontend callback cases. These exercise central relative identity,
+shared/paused bindings, exact formula/media bytes, retained-source conflicts,
+physical alias drift, readonly directory attributes versus real ACL denial,
+missing-config CAS, unbound Hook zero-write, opaque owner/server/TTL tokens and
+late picker results after dialog or conversation changes. Fixture picker receipts
+do not establish native dialog behavior. Real browse/select/cancel, timeout owner
+recovery, manual migration, native navigation, Obsidian and protected-data recovery
+remain separate actual-app gates. Run settings-only contracts with:
+
+```powershell
+$env:BRANCHLEARN_PLUGIN_DIR = 'D:/path/to/frozen/agy-plugin'
+$env:BRANCHLEARN_SDK_REGISTER = 'C:/path/to/sidecar_sdk/register_loader.js'
+python -m unittest discover -s tests/validation -p 'test_archive_settings_*.py' -v
+```
 
 Additional local-only evidence commands:
 
