@@ -36,15 +36,34 @@
 
 ## 快速开始
 
-### 1. 从源码构建并安装（Windows / macOS / Linux）
+### 1. 一键安装（推荐，无需 Rust）
 
-需要已安装 Rust 工具链（`cargo`）。请在包含 `Cargo.toml` 的源码根目录中执行：
+- **前提与平台**：本机需已安装兼容版本的 Antigravity（AGY），**终端用户无需安装 Rust 或 Python**。正式发布包位于 [GitHub Releases (`v1.0.0`)](https://github.com/JianingZhangnan/branchlearn/releases/tag/v1.0.0)（提供 Windows x64、macOS ARM/x64、Linux x64 四平台静态产物与 `SHA256SUMS` 校验）。
+- **Windows (PowerShell 5.1 / 7+)**：
+  ```powershell
+  irm https://raw.githubusercontent.com/JianingZhangnan/branchlearn/main/scripts/install.ps1 | iex
+  ```
+- **macOS / Linux (`sh`)**：
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/JianingZhangnan/branchlearn/main/scripts/install.sh | sh
+  ```
+
+安装脚本会自动校验 `SHA256SUMS`、将可执行文件安装到 `~/.branchlearn/bin/` 并写入 `PATH`，再自动执行 `branchlearn install` 配置 AGY `Stop` Hook 与唯一对话树插件。安装完成后：
+1. 重开或打开 AGY，从**插件 / 侧栏菜单**打开 **“对话树”** 视图；
+2. 可选运行 `branchlearn doctor` 确认 Hook 与插件安装状态。
+
+> 若为覆盖升级安装：新版侧栏使用内容版本路径，升级前已打开的旧页签可能显示 `UI view does not exist`，请关闭旧页签后从插件菜单重开；如需重启 Sidecar，可在 AGY 的 **Customizations** → 插件 **More actions** 中执行 **Disable** 再 **Enable**（不会删除插件或笔记），并运行 `branchlearn doctor` 核对 `installedUiVersion` 与 `versionedAssets: true`（详见 [docs/usage.md](docs/usage.md)）。
+
+<details>
+<summary>备用方式：从源码构建并安装（仅自编译时需安装 Rust 工具链）</summary>
+
+在包含 `Cargo.toml` 的源码根目录执行：
 
 ```bash
 cargo build --release --locked
 ```
 
-将编译产物放入用户二进制目录并加入 `PATH`：
+将编译产物放入 `~/.branchlearn/bin/` 并加入 `PATH`：
 
 - **Windows (PowerShell)**：
   ```powershell
@@ -62,15 +81,14 @@ cargo build --release --locked
   export PATH="$HOME/.branchlearn/bin:$PATH"
   ```
 
-安装 AGY `Stop` Hook 与唯一的侧栏对话树插件，并运行自检：
+然后部署 AGY Hook 与唯一侧栏插件并自检：
 
 ```bash
 branchlearn install
 branchlearn doctor
 ```
 
-> 说明：可通过 `v1.0.0` 发布包（见 [docs/usage.md](docs/usage.md) 的 `scripts/install.ps1` / `scripts/install.sh` 一键安装脚本）或上述源码构建流程安装。
-> 若为覆盖升级安装：新版侧栏使用内容版本路径，升级前已打开的旧页签可能显示 `UI view does not exist`，请关闭旧页签后从插件菜单重开；如需重启 Sidecar，可在 AGY 的 **Customizations** → 插件 **More actions** 中执行 **Disable** 再 **Enable**（不会删除插件或笔记），并执行 `branchlearn doctor` 核对 `installedUiVersion` 与 `versionedAssets: true`（详见 [docs/usage.md](docs/usage.md)）。
+</details>
 
 ### 2. 检查或配置中央归档根（`archive_root`）
 
