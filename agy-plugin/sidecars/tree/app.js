@@ -28,6 +28,7 @@
     navigationDestination = "";
   let activeNativeRequest = null;
   let settingsGeneration = 0, settingsPlan = null, settingsSaving = false, settingsTimer;
+  let settingsPreviewGeneration = 0;
   let settingsBrowsePending = false;
   let lastSdkConversation = "";
   const paintDiagnostics = new window.BranchLearnPaintDiagnostics(
@@ -282,21 +283,24 @@
   }
   async function previewArchive() {
     clearTimeout(settingsTimer);
-    const generation = ++settingsGeneration;
+    if (!settingsDialog.open || settingsSaving) return;
+    const generation = settingsGeneration, preview = ++settingsPreviewGeneration, cid = current();
+    const stillCurrent = () => generation === settingsGeneration && preview === settingsPreviewGeneration
+      && cid === current() && settingsDialog.open && !settingsSaving;
     settingsPlan = null;
     $("archive-save").disabled = true;
     $("archive-error").hidden = true;
     $("archive-preview").textContent = "正在检查归档位置…";
     try {
       const plan = await api("archivePlan", { archiveRoot: $("archive-root").value.trim() });
-      if (generation !== settingsGeneration || !settingsDialog.open) return;
+      if (!stillCurrent()) return;
       settingsPlan = plan;
       $("archive-save").textContent = plan.needsMigration ? "迁移并保存" : "保存";
       $("archive-preview").textContent = plan.needsMigration
         ? `将迁移 ${plan.sessionsCount} 个会话、${plan.notesCount} 篇笔记（共 ${plan.filesCount} 个文件）至 ${plan.destinationPreview}。原文件保留。`
         : `保存至 ${plan.destinationPreview}。现有归档无需移动。`;
       $("archive-save").disabled = false;
-    } catch (e) { if (generation === settingsGeneration && settingsDialog.open) {
+    } catch (e) { if (stillCurrent()) {
       $("archive-preview").textContent = ""; settingsError(e);
       $("archive-save").textContent = "重新预览"; $("archive-save").disabled = false;
     } }
@@ -346,6 +350,7 @@
     try {
       const selected = await api("archiveBrowse");
       if (!selected.cancelled && selected.path && stillCurrent()) {
+        ++settingsGeneration;
         $("archive-root").value = selected.path;
         await previewArchive();
       }
@@ -409,6 +414,7 @@
       if (now !== conversation) {
         if (now !== navigationDestination) ++navigationGeneration;
         conversation = now;
+        ++settingsGeneration;
         if (settingsDialog.open && !settingsSaving) previewArchive();
         revision = null;
         selected = "";
