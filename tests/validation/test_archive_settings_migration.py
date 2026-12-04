@@ -198,6 +198,35 @@ class ArchiveSettingsMigration(CentralArchive):
         self.assertEqual(all_bytes(self.vault),old)
         self.assertEqual(all_bytes(self.destination_root),new)
 
+    def test_busy_source_refuses_without_publish_then_same_plan_retries_after_release(self):
+        receipt,_=self.make_plan(self.destination_root)
+        with (self.sources[CID]/'.branchlearn/lock').open('a+b') as lock:
+            if os.name=='nt':
+                import msvcrt
+                msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
+            else:
+                import fcntl
+                fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            try:
+                result=self.apply(receipt,check=False)
+                self.assertNotEqual(result.returncode,0)
+                self.assertEqual(self.config.read_bytes(),self.before_config)
+                self.assertFalse(self.destination_root.exists())
+                self.assertFalse((self.root/'move-private-backup').exists())
+            finally:
+                lock.seek(0)
+                if os.name=='nt':
+                    msvcrt.locking(lock.fileno(),msvcrt.LK_UNLCK,1)
+                else:
+                    fcntl.flock(lock,fcntl.LOCK_UN)
+        self.assert_sources_unchanged()  # Windows byte-range locks also deny reads.
+        # CLI receipts support explicit retry; HTTP consumed tokens still require
+        # a new user preview, covered separately by the adapter lifecycle tests.
+        self.apply(receipt)
+        self.assertEqual(json.loads(self.config.read_text(encoding='utf8'))['archive_root'],
+                         str(self.destination_root))
+        self.assert_sources_unchanged()
+
     def test_return_to_retained_modified_destination_refuses_overwrite(self):
         receipt,_=self.make_plan(self.destination_root)
         self.apply(receipt)
