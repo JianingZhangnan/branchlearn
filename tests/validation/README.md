@@ -49,7 +49,7 @@ AGY navigation. Actual central-vault registration and visible renamed-file conte
 are separate UI gates. Historical sampled navigation passes are superseded by the
 user's whole-tree failure and do not satisfy this matrix.
 
-The current suite discovers 207 Python tests plus 12 Rust tests (5 producer and 7 input policy). Hosted
+The current suite discovers 208 Python tests plus 12 Rust tests (5 producer and 7 input policy). Hosted
 CI explicitly skips 30 installed-SDK tests (14 SidecarHttp + 8 DiagnosticHttp +
 8 ArchiveSettingsHttp), plus platform-specific Windows permission cases on Unix;
 those must run locally. Counts describe coverage, not a passing result: consult
@@ -85,7 +85,7 @@ The real-app checklist is separate from automated results: CLI success does not
 establish CUA acceptance. Record exact implementation head, binary SHA-256, command,
 exit status, counts, timings, and private evidence location for every release review.
 
-Spec07 adds 39 independent settings contracts: 15 migration/permission cases,
+Spec07 adds 40 independent settings contracts: 16 migration/permission cases,
 5 first-configuration cases, 7 token lifecycle cases, 8 authenticated SDK cases,
 and 4 deferred frontend callback cases. These exercise central relative identity,
 shared/paused bindings, exact formula/media bytes, retained-source conflicts,

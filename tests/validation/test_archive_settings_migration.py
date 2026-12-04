@@ -110,6 +110,28 @@ class ArchiveSettingsMigration(CentralArchive):
                     self.assertEqual(Path(config['conversation_bindings'][cid]).resolve(),Path(path).resolve())
                 self.assert_sources_unchanged()
 
+    def test_ancestor_noop_then_move_preserves_central_identity_and_return_conflict(self):
+        ancestor,_=self.make_plan(self.container,'ancestor-first')
+        self.apply(ancestor,'ancestor-first')
+        self.assertFalse((self.root/'ancestor-first-private-backup').exists())
+        receipt,plan=self.make_plan(self.destination_root,'after-ancestor')
+        for source in self.sources.values():
+            session=next(s for s in plan['sessions'] if Path(s['source']).samefile(source))
+            with self.subTest(stage='preserve-central-identity',source=source.name):
+                self.assertEqual(Path(session['destination']),
+                                 self.destination_root/source.relative_to(self.vault))
+        self.apply(receipt,'after-ancestor')
+        retained=self.sources[CID]/'1.md'
+        retained.write_bytes(retained.read_bytes()+b'\nUSER EDIT IN RETAINED ORIGINAL AFTER ANCESTOR MOVE\n')
+        original_changed=all_bytes(self.vault)
+        current_config=self.config.read_bytes()
+        receipt,_=self.make_plan(self.vault,'return-after-ancestor')
+        result=self.apply(receipt,'return-after-ancestor',check=False)
+        with self.subTest(stage='refuse-original-conflict'):
+            self.assertNotEqual(result.returncode,0,'A rehashed destination must not bypass an occupied original')
+            self.assertEqual(self.config.read_bytes(),current_config)
+            self.assertEqual(all_bytes(self.vault),original_changed)
+
     def test_physical_root_alias_is_noop(self):
         alias = self.container/'archive-alias'
         self.directory_alias(alias,self.vault)
