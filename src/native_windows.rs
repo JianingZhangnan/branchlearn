@@ -4,8 +4,11 @@
 use anyhow::{ensure, Context, Result};
 #[path = "native_input.rs"]
 mod native_input;
+#[path = "native_picker_recovery.rs"]
+mod native_picker_recovery;
 use branchlearn::navigation::{self, SourceTarget, TimelineMapping};
 use native_input::InputMonitor;
+pub use native_picker_recovery::recover_picker_owner;
 use serde_json::{json, Value};
 use std::{
     cell::RefCell,

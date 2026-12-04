@@ -16,6 +16,13 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Case-pinned repair for the old cross-process picker timeout. Read-only unless --apply.
+    RecoverPickerOwner {
+        #[arg(long)]
+        receipt: PathBuf,
+        #[arg(long)]
+        apply: bool,
+    },
     /// Native Windows directory dialog; does not initialize navigation/UIA.
     PickFolder {
         #[arg(long)]
@@ -40,6 +47,9 @@ fn main() {
     let cli = Cli::parse();
     #[cfg(windows)]
     let result = match cli.command {
+        Command::RecoverPickerOwner { receipt, apply } => {
+            native_windows::recover_picker_owner(&receipt, apply)
+        }
         Command::PickFolder { initial } => native_picker::pick(initial.as_deref()),
         Command::Probe { hwnd } => native_windows::probe(hwnd),
         Command::Run {

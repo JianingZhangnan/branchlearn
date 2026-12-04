@@ -107,7 +107,9 @@ pub fn pick(initial: Option<&Path>) -> Result<()> {
         unsafe { GetForegroundWindow() } == owner,
         "AGY 窗口已离开前台，请重新点击浏览。"
     );
-    match unsafe { dialog.Show(Some(owner)) } {
+    // Never make another process modal: terminating this helper must not leave
+    // AGY disabled. The foreground identity above still scopes the request.
+    match unsafe { dialog.Show(None) } {
         Ok(()) => {}
         Err(e) if e.code().0 as u32 == 0x800704c7 => {
             println!("{}", serde_json::json!({"cancelled":true}));

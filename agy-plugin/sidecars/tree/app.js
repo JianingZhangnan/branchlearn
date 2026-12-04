@@ -28,6 +28,7 @@
     navigationDestination = "";
   let activeNativeRequest = null;
   let settingsGeneration = 0, settingsPlan = null, settingsSaving = false, settingsTimer;
+  let settingsBrowsePending = false;
   let lastSdkConversation = "";
   const paintDiagnostics = new window.BranchLearnPaintDiagnostics(
     (data) => api("diagnostics", data),
@@ -303,6 +304,7 @@
   async function openArchiveSettings() {
     if (settingsDialog.open) return;
     settingsDialog.showModal();
+    $("archive-browse").disabled = settingsBrowsePending;
     const generation = ++settingsGeneration;
     $("archive-error").hidden = true;
     $("archive-current").textContent = "正在读取当前归档位置…";
@@ -319,7 +321,7 @@
       $("archive-browse").hidden = !settings.nativePickerAvailable;
       $("archive-platform").hidden = settings.nativePickerAvailable;
       await previewArchive();
-    } catch (e) { if (settingsDialog.open) settingsError(e); }
+    } catch (e) { if (generation === settingsGeneration && settingsDialog.open) settingsError(e); }
   }
   function cancelArchiveSettings() {
     if (settingsSaving) return;
@@ -334,15 +336,24 @@
     clearTimeout(settingsTimer); settingsTimer = setTimeout(previewArchive, 350);
   });
   $("archive-browse").addEventListener("click", async () => {
+    if (settingsBrowsePending || settingsSaving || !settingsDialog.open) return;
+    settingsBrowsePending = true;
+    const generation = settingsGeneration, cid = current();
+    const initial = $("archive-root").value;
+    const stillCurrent = () => generation === settingsGeneration && cid === current()
+      && settingsDialog.open && !settingsSaving && $("archive-root").value === initial;
     $("archive-browse").disabled = true;
     try {
       const selected = await api("archiveBrowse");
-      if (!selected.cancelled && selected.path && settingsDialog.open) {
+      if (!selected.cancelled && selected.path && stillCurrent()) {
         $("archive-root").value = selected.path;
         await previewArchive();
       }
-    } catch (e) { settingsError(e); }
-    finally { $("archive-browse").disabled = false; }
+    } catch (e) { if (stillCurrent()) settingsError(e); }
+    finally {
+      settingsBrowsePending = false;
+      if (!settingsSaving) $("archive-browse").disabled = false;
+    }
   });
   $("archive-settings-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -363,6 +374,7 @@
     } finally {
       settingsSaving = false;
       for (const id of ["archive-cancel", "archive-root", "archive-browse"]) $(id).disabled = false;
+      $("archive-browse").disabled = settingsBrowsePending;
       if (settingsDialog.open) $("archive-save").disabled = false;
     }
   });
