@@ -3,14 +3,14 @@
 **BranchLearn** 是一个面向 Antigravity（AGY）的引用驱动学习树归档工具。它通过 AGY `Stop` Hook 在后台静默读取对话记录，将线性聊天按 `@[Quote]` 引用位置自动整理为可自由改名、公式无损、支持联合引用（DAG）的 Markdown 笔记树，集中保存在项目与 FPKS 之外的中央归档目录，并在 AGY 侧栏提供唯一的交互式对话树视图。
 
 > **当前版本与能力说明**
-> - **当前版本**：`branchlearn 1.0.0`（对应最终源 `ab63b70fda88bb6b6f5571e98141c1c315cff591` / 测试 `5b31d3c`；全量验证基准 `d74ed81f51f6077295278f438a4d761642c6f6fe` / `d5b0705d65660936ced5194349e0cfdc8067824f`、UI `a93007cf17fa9ba2`）。
+> - **当前版本**：`branchlearn 1.1.0`（在 `v1.0.0` 基础上新增侧栏全局归档位置设置、安全迁移与无可用 `D:` 盘默认回退；`v1.0.0` Tag 保持不变）。
 > - **核心能力与已验证范围**：
->   - **无侵入归档与侧栏 UI**：不修改 AGY 本体或 `sidecar_sdk`，提供中央 `D:/learn/Branchlearn` 集中归档、默认 `bound_only` 作用域、无正文预览、无冗余顶部 header、主线 `1..7` 竖排 + 追问横展、单行标题改名，以及按钮 **“在 Obsidian 中打开”** 在独立中央 Vault 真实打开未改名及含中文/空格/`%` 改名笔记。
->   - **同会话树双击定位**：`d74ed81` 已实机验证 **13/13** 真实节点逐一双击定位、四类真实干扰（键盘/点击/滚轮/切走前台不抢焦点等待返回恢复）取消恢复与 `externalPointerMoves=880` / `intervention=none` / `complete` 纯鼠标移动闭环（正常双击无需将鼠标移入主窗口），草稿与原用户数据完整保护；`b1e0e9f78849c6e546dde15c79ba23dfd28f968e`（`5b31d3c`）将单次稳定采样改为共享一次 fresh snapshot（样本之间仍完全重抓）并在真实节点 `6.2` 原 `0x80040201` stale UIA 失败路径两次实机通过；最终合并源 `ab63b70fda88bb6b6f5571e98141c1c315cff591` 在此基础上仅共享 composer 发现对象并**对最终 draft 实时值作现场重读保护**（其余源码无变）。
->   - **测试与 CI 基准**：`d74ed81` / `d5b0705` 本机通过 `168` 项 Python + `12` 项 Rust，三平台源码 CI（`47162228742` / `47163866846` / `47163866825`）全绿（CI 上跳过须已安装 AGY SDK 的 `22` 项后，`146` 项 Python + `12` 项 Rust 三平台全过）。
+>   - **无侵入归档与侧栏 UI**：不修改 AGY 本体或 `sidecar_sdk`，提供可配置并支持安全迁移的中央归档目录（Windows 有可用 `D:` 盘时优先 `D:/learn/Branchlearn`、否则回退用户目录 `Branchlearn`，已有显式配置保持不变）、默认 `bound_only` 作用域、无正文预览、无冗余顶部 header、主线 `1..7` 竖排 + 追问横展、单行标题改名，以及按钮 **“在 Obsidian 中打开”** 在独立中央 Vault 真实打开未改名及含中文/空格/`%` 改名笔记。
+>   - **`1.0.0` 同会话树双击定位实测历史**：`d74ed81` 已实机验证 **13/13** 真实节点逐一双击定位、四类真实干扰（键盘/点击/滚轮/切走前台不抢焦点等待返回恢复）取消恢复与 `externalPointerMoves=880` / `intervention=none` / `complete` 纯鼠标移动闭环（正常双击无需将鼠标移入主窗口），草稿与原用户数据完整保护；`b1e0e9f78849c6e546dde15c79ba23dfd28f968e`（`5b31d3c`）在真实节点 `6.2` 原 `0x80040201` stale UIA 失败路径两次实机通过；`ab63b70fda88bb6b6f5571e98141c1c315cff591` 仅共享 composer 发现对象并**对最终 draft 实时值作现场重读保护**。
+>   - **`1.0.0` 自动化测试与 CI 基准**：`d74ed81` / `d5b0705` 本机通过 `168` 项 Python + `12` 项 Rust，三平台源码 CI（`47162228742` / `47163866846` / `47163866825`）全绿（CI 上跳过须已安装 AGY SDK 的 `22` 项后，`146` 项 Python + `12` 项 Rust 三平台全过）。
 > - **已知限制**：
 >   - `Stop` Hook `< 15ms` 门禁未达标（历史实测均值约 `15.7ms–17.4ms`）及原 `5` 轮真实 `Stop` 原生时长缺证按已知限制保留；
->   - **跨会话跳转**目前仅受控合成验证；**纯图片无文字提问**暂不支持精确定位；**macOS / Linux** 无 `branchlearn-native`，仅切换回原对话；Phase 2/3 能力（`branchlearn fork`、`\qlink`、Obsidian ACP）不属于 `1.0.0` 范围。
+>   - **跨会话跳转**目前仅受控合成验证；**纯图片无文字提问**暂不支持精确定位；**macOS / Linux** 无 `branchlearn-native`，仅切换回原对话；Phase 2/3 能力（`branchlearn fork`、`\qlink`、Obsidian ACP）不属于当前版本范围。
 
 ---
 
@@ -18,7 +18,7 @@
 
 - **零模型提示注入**：仅通过 `Stop` Hook 在回答正常结束（`NO_TOOL_CALL`）后静默读取 `transcript_full.jsonl`；stdout 恒输出 `{}`、退出码恒为 `0`，不向模型注入任何系统提示词或改写命令，完整保留原生聊天体裁与多模态体验。
 - **中央归档 & 默认零误写作用域**：
-  - 所有自动归档永久集中放在项目仓库与 FPKS 之外的 `archive_root`（Windows 默认 `D:/learn/Branchlearn`，macOS/Linux 默认 `~/.branchlearn/archive`），按 `projects/<项目>-<16位哈希>/session-<会话SHA256>/` 分类保存；`workspaces` 仅用于启用判断与项目分组，绑定后切换目录仍稳定写入同一中央路径。
+  - 所有自动归档永久集中放在项目仓库与 FPKS 之外的 `archive_root`（Windows 有可用 `D:` 盘时优先默认 `D:/learn/Branchlearn`，否则回退 `%USERPROFILE%\Branchlearn`；macOS/Linux 默认 `~/.branchlearn/archive`；已有显式配置保持不变），按 `projects/<项目>-<16位哈希>/session-<会话SHA256>/` 分类保存；`workspaces` 仅用于启用判断与项目分组，绑定后切换目录仍稳定写入同一中央路径。
   - 这属于**工作区外存储隔离**（避免污染工程目录、Git 历史与同步盘笔记规范），而非 OS 级访问控制沙箱，不宣称模型绝对无法读取同机其他路径的文件。
   - 默认 `activation_mode` 为 `"bound_only"`：未开启/未绑定会话**零写入**，只读查询也不会偷偷绑定。
 - **Quote 树与联合引用 DAG**：
@@ -38,7 +38,7 @@
 
 ### 1. 一键安装（推荐，无需 Rust）
 
-- **前提与平台**：本机需已安装兼容版本的 Antigravity（AGY），**终端用户无需安装 Rust 或 Python**。正式发布包位于 [GitHub Releases (`v1.0.0`)](https://github.com/JianingZhangnan/branchlearn/releases/tag/v1.0.0)（提供 Windows x64、macOS ARM/x64、Linux x64 四平台静态产物与 `SHA256SUMS` 校验）。
+- **前提与平台**：本机需已安装兼容版本的 Antigravity（AGY），**终端用户无需安装 Rust 或 Python**。推荐发布包位于 [GitHub Releases (`v1.1.0`)](https://github.com/JianingZhangnan/branchlearn/releases/tag/v1.1.0)（提供 Windows x64、macOS ARM/x64、Linux x64 四平台静态产物与 `SHA256SUMS` 校验；原 `v1.0.0` 亦保持可安装）。
 - **Windows (PowerShell 5.1 / 7+)**：
   ```powershell
   irm https://raw.githubusercontent.com/JianingZhangnan/branchlearn/main/scripts/install.ps1 | iex
@@ -94,14 +94,14 @@ branchlearn doctor
 
 全局配置位于 `~/.branchlearn/config.json`（Windows 为 `%USERPROFILE%\.branchlearn\config.json`，也可通过 `BRANCHLEARN_CONFIG` 覆盖；**不再读取工作区 `.branchlearn.json`**）：
 
-- **当前 `v1.0.0` 默认中央根**：Windows 默认 `D:/learn/Branchlearn`；macOS / Linux 默认 `~/.branchlearn/archive`（`<BRANCHLEARN_HOME>/archive`）。
-- **侧栏“设置”入口（1.1 即将发布）**：
+- **默认中央根**：Windows 有可用 `D:` 盘时优先默认 `D:/learn/Branchlearn`，否则回退 `%USERPROFILE%\Branchlearn`（兜底 `<BRANCHLEARN_HOME>\archive`）；macOS / Linux 默认 `~/.branchlearn/archive`（`<BRANCHLEARN_HOME>/archive`）；已有显式 `archive_root` 保持不变。
+- **侧栏“设置”入口（`1.1`）**：
   - 在已绑定会话操作行与未绑定空视图均提供紧凑的 **“设置”** 按钮（打开精简对话框，不新增常驻面板、不恢复大 Header），显示当前全局归档目录，支持手动输入绝对路径（Windows 额外提供原生 **“浏览…”** 文件夹选择；macOS / Linux 使用手动输入）。
   - 所选文件夹直接作为全局 `archive_root`（目录名任意，不强制追加 `_BranchLearn`）；点击 **“取消”** 不改动任何配置。
   - 若已有旧归档会话，保存前会先预览待迁移会话数、笔记数与文件数，点击 **“迁移并保存”** 后完整备份并保留旧原目录不删除，最后切换 `config.json`；空环境直接 **“保存”**。已有显式 `archive_root` 原样保留，无可用 `D:` 盘的 Windows 新环境将自动回退 `%USERPROFILE%\Branchlearn`。
   - 更换为新目录后，在 Obsidian 通过常规“打开本地仓库”将新目录打开为独立 Vault 即可，不影响原有其它 Vault。
 
-如需在 `v1.0.0` 或全新环境通过命令行自定义或迁移中央根，可执行：
+如需在全新环境通过命令行自定义或迁移中央根，可执行：
 
 ```bash
 branchlearn archive configure /path/to/central-archive
