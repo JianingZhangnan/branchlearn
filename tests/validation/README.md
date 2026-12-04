@@ -15,13 +15,14 @@ python -m unittest discover -s tests/validation -p 'test_*.py' -v
 The concurrent producer API also has independent native error-boundary tests:
 
 ```text
-cargo test --locked --test producer_contract --test native_input_contract
+cargo test --locked --test producer_contract --test native_input_contract --test native_snapshot_contract
 ```
 
 They verify reader errors/panics, simultaneous session-open failure, preservation
 of committed notes, temporary-file cleanup and lock release for the next writer.
-They also check fresh/nested directory creation through public commit and full-first
-source selection through the public parser.
+They also check fresh/nested directory creation through public commit, full-first
+source selection through the public parser, native-only snapshot boundaries, exact
+complete user-question selection, duplicate rejection and historical-pager labels.
 Run these against the same source head as the CLI build. The independent CI entry
 runs both native API and CLI contracts.
 
@@ -49,7 +50,7 @@ AGY navigation. Actual central-vault registration and visible renamed-file conte
 are separate UI gates. Historical sampled navigation passes are superseded by the
 user's whole-tree failure and do not satisfy this matrix.
 
-The current suite discovers 208 Python tests plus 12 Rust tests (5 producer and 7 input policy). Hosted
+The current suite discovers 214 Python tests plus 24 Rust tests (5 producer, 7 input policy and 12 snapshot/source boundaries). Hosted
 CI explicitly skips 30 installed-SDK tests (14 SidecarHttp + 8 DiagnosticHttp +
 8 ArchiveSettingsHttp), plus platform-specific Windows permission cases on Unix;
 those must run locally. Counts describe coverage, not a passing result: consult
@@ -73,10 +74,12 @@ Obsidian CLI checks use isolated registry fixtures and dry-run dispatch only.
 The optional Windows input observer records bounded event categories outside Git;
 it never injects input and its traces alone do not establish causality.
 
-Ten original-turn mapping cases cover sparse steps, pending inputs, duplicate
-body/tag conflicts, identical-record deduplication, incomplete sources and original
-cross-conversation identity, including complete question uniqueness across pending,
-repeated and normalized-equivalent questions. Eight companion service cases use synthetic child
+Original-turn mapping cases cover sparse steps, pending inputs, edited/resubmitted
+steps with latest-record body/tag selection, identical-record deduplication,
+metadata-only revisions, incomplete sources and original cross-conversation
+identity. They check complete question uniqueness against current pending edits,
+repeated and normalized-equivalent questions, and reject a target whose latest
+edit has no matching parsed answer. Eight companion service cases use synthetic child
 streams to verify target/window injection refusal, scoped receipts, cancellation,
 supersede serialization and exit/close boundaries. They never start a real helper.
 
