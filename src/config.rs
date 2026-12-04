@@ -9,6 +9,9 @@ use std::{
     env,
     path::{Component, Path, PathBuf},
 };
+#[cfg(windows)]
+#[path = "directory_access_windows.rs"]
+mod directory_access_windows;
 
 pub fn home_dir() -> PathBuf {
     env::var_os("USERPROFILE")
@@ -145,13 +148,7 @@ pub fn directory_writable(path: &Path) -> bool {
                 }
                 #[cfg(windows)]
                 {
-                    use std::os::windows::fs::OpenOptionsExt;
-                    return std::fs::OpenOptions::new()
-                        .access_mode(0x0002 | 0x0004)
-                        .share_mode(7)
-                        .custom_flags(0x02000000)
-                        .open(&ancestor)
-                        .is_ok();
+                    return directory_access_windows::writable(&ancestor).unwrap_or(false);
                 }
                 #[cfg(unix)]
                 {
