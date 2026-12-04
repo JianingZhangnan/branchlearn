@@ -319,9 +319,8 @@ impl Uia {
         // unavailable. Reacquire from the SAME verified native window on every
         // observation; the existing bounded poll discards failed samples.
         self.identity.check(false)?;
-        let result = unsafe { self.api.ElementFromHandle(self.identity.hwnd) }
-            .context("reacquire bound AGY accessibility root");
-        result
+        unsafe { self.api.ElementFromHandle(self.identity.hwnd) }
+            .context("reacquire bound AGY accessibility root")
     }
     fn find(
         &self,
@@ -398,13 +397,13 @@ impl Uia {
                     let url = BSTR::try_from(&property)
                         .map(|s| s.to_string())
                         .unwrap_or_default();
-                    if cid_from_url(&url).as_deref() == Some(cid) {
-                        if !hit_docs.iter().any(|doc| {
+                    if cid_from_url(&url).as_deref() == Some(cid)
+                        && !hit_docs.iter().any(|doc| {
                             unsafe { self.api.CompareElements(doc, &current) }
                                 .is_ok_and(|same| same.as_bool())
-                        }) {
-                            hit_docs.push(current);
-                        }
+                        })
+                    {
+                        hit_docs.push(current);
                     }
                     break;
                 }
