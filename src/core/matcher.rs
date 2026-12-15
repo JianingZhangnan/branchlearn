@@ -2,7 +2,8 @@ use super::{
     blocks::split_blocks,
     models::{BlockKind, MarkdownBlock, QuoteInput, QuoteMatch},
 };
-use std::collections::HashSet;
+use regex::Regex;
+use std::{borrow::Cow, collections::HashSet, sync::OnceLock};
 use unicode_normalization::UnicodeNormalization;
 
 pub fn normalize_skeleton(input: &str) -> String {
@@ -14,14 +15,15 @@ pub fn normalize_skeleton(input: &str) -> String {
             while chars.peek().is_some_and(char::is_ascii_alphabetic) {
                 command.push(chars.next().unwrap());
             }
-            // Text functions survive KaTeX copy as ordinary letters. This is a
-            // small lexical class, not a table mapping mathematical symbols.
-            if [
-                "det", "sin", "cos", "tan", "log", "ln", "exp", "lim", "min", "max",
-            ]
-            .contains(&command.as_str())
-            {
-                out.push_str(&command);
+            // 保留会改变乘法表达式含义的运算符，以区分复合、并置和显式乘法。
+            match command.as_str() {
+                "circ" => out.push('∘'),
+                "times" => out.push('×'),
+                "cdot" => out.push('⋅'),
+                "det" | "sin" | "cos" | "tan" | "log" | "ln" | "exp" | "lim" | "min" | "max" => {
+                    out.push_str(&command);
+                }
+                _ => {}
             }
             continue;
         }
@@ -31,12 +33,33 @@ pub fn normalize_skeleton(input: &str) -> String {
         if c.is_ascii_alphanumeric()
             || ('一'..='鿿').contains(&c)
             || ('㐀'..='䶿').contains(&c)
-            || "=+-()".contains(c)
+            || "=+-()∘×⋅".contains(c)
         {
             out.push(c.to_ascii_lowercase());
         }
     }
     out
+}
+
+// KaTeX 复制的纯文本可能按下标、上标的顺序排列。仅为比对增加该顺序的候选。
+fn rendered_scripts(text: &str) -> Cow<'_, str> {
+    static SCRIPTS: OnceLock<Regex> = OnceLock::new();
+    if !text.contains('^') || !text.contains('_') {
+        return Cow::Borrowed(text);
+    }
+    let scripts = SCRIPTS.get_or_init(|| {
+        let atom = r"([a-zA-Z0-9]|\{(?:[^{}]|\{[^{}]*\})*\})";
+        Regex::new(&format!(r"\^{atom}\s*_{atom}")).unwrap()
+    });
+    scripts.replace_all(text, "_$2^$1")
+}
+
+fn skeletons(text: &str) -> (String, Option<String>) {
+    let alternate = match rendered_scripts(text) {
+        Cow::Owned(reordered) => Some(normalize_skeleton(&reordered)),
+        Cow::Borrowed(_) => None,
+    };
+    (normalize_skeleton(text), alternate)
 }
 #[derive(Debug, Clone)]
 pub struct MatchCandidate {
@@ -118,7 +141,7 @@ pub fn match_quote(q: &QuoteInput, candidates: &[MatchCandidate], threshold: f32
             }
         }
     }
-    let skeleton = normalize_skeleton(raw);
+    let (skeleton, alternate) = skeletons(raw);
     // Very short symbol-only selections cannot locate a unique semantic block.
     if skeleton.chars().count() < 4 && !raw.chars().any(|c| c.is_alphanumeric()) {
         return fallback;
@@ -162,46 +185,51 @@ pub fn match_quote(q: &QuoteInput, candidates: &[MatchCandidate], threshold: f32
             }
         }
     }
-    for level in 0..2 {
-        if level == 1 && skeleton.chars().count() < 4 {
-            continue;
-        }
-        for (id, all) in &prepared {
-            let blocks: Vec<_> = all
-                .iter()
-                .filter(|b| b.kind != BlockKind::BranchAnchor)
-                .collect();
-            for b in &blocks {
-                let found = if level == 0 {
-                    b.raw_text.contains(raw)
-                } else {
-                    normalize_skeleton(&b.raw_text).contains(&skeleton)
-                };
-                if found {
-                    return hit(q, id, b, if level == 0 { 1.0 } else { 0.94 });
-                }
-            }
-            for n in 2..=5 {
-                for window in blocks.windows(n) {
-                    let text = window
-                        .iter()
-                        .map(|b| b.raw_text.as_str())
-                        .collect::<Vec<_>>()
-                        .join("\n");
-                    let found = if level == 0 {
-                        text.contains(raw)
-                    } else {
-                        normalize_skeleton(&text).contains(&skeleton)
-                    };
-                    if found {
-                        return hit(q, id, window[n - 1], if level == 0 { 1.0 } else { 0.94 });
-                    }
+    for (id, all) in &prepared {
+        let blocks: Vec<_> = all
+            .iter()
+            .filter(|b| b.kind != BlockKind::BranchAnchor)
+            .collect();
+        for n in 2..=5 {
+            for window in blocks.windows(n) {
+                let text = window
+                    .iter()
+                    .map(|b| b.raw_text.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                if text.contains(raw) {
+                    return hit(q, id, window[n - 1], 1.0);
                 }
             }
         }
     }
-    if skeleton.chars().count() < 4 {
-        return fallback;
+    let contains_quote = |text: &str| {
+        text.contains(&skeleton) || alternate.as_ref().is_some_and(|s| text.contains(s))
+    };
+    for (id, all) in &prepared {
+        // 每块仅归一化一次，跨块引用复用相同的结果。
+        let blocks: Vec<_> = all
+            .iter()
+            .filter(|b| b.kind != BlockKind::BranchAnchor)
+            .map(|b| (b, skeletons(&b.raw_text)))
+            .collect();
+        for n in 1..=5 {
+            for window in blocks.windows(n) {
+                let source: String = window.iter().map(|(_, (s, _))| s.as_str()).collect();
+                if contains_quote(&source) {
+                    return hit(q, id, window[n - 1].0, 0.94);
+                }
+                if window.iter().any(|(_, (_, alt))| alt.is_some()) {
+                    let rendered: String = window
+                        .iter()
+                        .map(|(_, (s, alt))| alt.as_deref().unwrap_or(s))
+                        .collect();
+                    if contains_quote(&rendered) {
+                        return hit(q, id, window[n - 1].0, 0.94);
+                    }
+                }
+            }
+        }
     }
     if let Some(evidence) = clipboard_evidence(raw) {
         for (id, all) in &prepared {
