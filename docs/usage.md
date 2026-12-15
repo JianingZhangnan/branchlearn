@@ -372,7 +372,7 @@ BranchLearn 完整保留前端无关的 Markdown + LaTeX 树协议：
 - **媒体持久化**：当 `copy_media` 为 `true` 时，读取提问 `media` 列表中的本地文件，计算内容 SHA-256 前 10 位生成 `assets/media_<hash10><ext>`（不同内容发生前 10 位碰撞时自动回退为完整 SHA-256），存在相同文件则跳过拷贝，避免重复占用空间。
 - **公式零破坏**：
   - 块切分器识别 8 类 Markdown 块（`heading`、`paragraph`、`display_math`、`list`、`blockquote`、`table`、`fenced_code`、`branch_anchor`）。
-  - 骨架匹配仅在内存中进行 Unicode NFKC 规范化与 LaTeX 命令剥离（保留 `det`、`sin`、`cos`、`tan`、`log`、`ln`、`exp`、`lim`、`min`、`max` 等文本函数名），并对 AGY 多行 KaTeX 剪贴板复制格式进行多片段证据校验。
+  - 匹配时保留 `∘`、`×`、`⋅` 和常见函数名，兼容 KaTeX 复制公式时的上下标顺序。例如 `C^1_{\mathrm{norm}}` 可以匹配 `Cnorm1` 和 `C1norm`。归一化只在内存中进行，跨块引用的链接插在最后一个匹配块下方。多处内容相同时，优先选择最近的同级匹配。
   - 在写入新锚点或改名重写双链前，均执行 `verify_math_integrity`，逐个比对 `$ ... $`、`$$ ... $$`、`\[ ... \]`、`\( ... \)` 原始切片字节（同时跳过围栏代码块与行内反引号代码）；一旦发现任何字节变动即中止该处插入并降级至 `## Branches`。
 
 ---
